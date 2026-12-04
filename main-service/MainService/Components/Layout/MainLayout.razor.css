@@ -1,0 +1,71 @@
+.app-shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.topbar {
+    display: flex;
+    align-items: stretch;
+    gap: 1.25rem;
+    height: 3.5rem;
+    padding: 0 1.25rem;
+    background: linear-gradient(90deg, #111113 0%, #17161b 100%);
+    border-bottom: 1px solid var(--border-strong, #3a3a42);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+    letter-spacing: .2px;
+    color: #efeaff;
+    padding-right: .5rem;
+}
+
+.tabs {
+    display: flex;
+    align-items: stretch;
+    gap: .25rem;
+}
+
+/* zakładki górne od lewej strony */
+.tabs ::deep .tab {
+    display: flex;
+    align-items: center;
+    padding: 0 1.1rem;
+    color: #b9a9d9;
+    text-decoration: none;
+    font-weight: 600;
+    border-bottom: 3px solid transparent;
+    transition: color .12s ease, border-color .12s ease, background .12s ease;
+}
+
+.tabs ::deep .tab:hover {
+    color: #fff;
+    background: rgba(124, 58, 237, .14);
+}
+
+.tabs ::deep .tab.active {
+    color: #fff;
+    border-bottom-color: #7c3aed;
+    background: rgba(124, 58, 237, .18);
+}
+
+.content {
+    flex: 1;
+    padding-top: 1.25rem;
+    padding-bottom: 2rem;
+    max-width: 1200px;
+    width: 100%;
+    margin: 0 auto;
+}
+
+@media (max-width: 640px) {
+    .topbar { gap: .5rem; padding: 0 .75rem; }
+    .brand { display: none; }
+    .tabs ::deep .tab { padding: 0 .75rem; }
+}

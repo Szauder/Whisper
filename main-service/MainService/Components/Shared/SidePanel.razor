@@ -1,0 +1,12 @@
+@* Wspólny panel boczny dokowany do prawej krawędzi strony (Pliki i Zadania). Bez tytułu. *@
+<aside class="sidepanel">
+    <button class="sp-close" title="Zamknij" @onclick="OnClose">@UiIcons.Ic("close")</button>
+    <div class="sp-body">
+        @ChildContent
+    </div>
+</aside>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

@@ -1,0 +1,17 @@
+# Runtime data folders (not versioned) — including every nested "storage" folder
+storage/
+**/storage/
+app-data/
+**/app-data/
+.audio-node/
+**/.audio-node/
+
+# Build artifacts
+bin/
+obj/
+.vs/
+
+# SQLite database files (anywhere)
+*.db
+*.db-shm
+*.db-wal

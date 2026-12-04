@@ -1,0 +1,22 @@
+﻿@inherits LayoutComponentBase
+
+<div class="app-shell">
+    <header class="topbar">
+        <div class="brand">Transkrypcje&nbsp;AI</div>
+        <nav class="tabs">
+            <NavLink class="tab" href="" Match="NavLinkMatch.All">Pliki</NavLink>
+            <NavLink class="tab" href="zadania">Zadania</NavLink>
+            <NavLink class="tab" href="czat">Czat</NavLink>
+        </nav>
+    </header>
+
+    <main class="content px-4">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui">
+    Wystąpił nieobsłużony błąd.
+    <a href="" class="reload">Odśwież</a>
+    <a class="dismiss">🗙</a>
+</div>

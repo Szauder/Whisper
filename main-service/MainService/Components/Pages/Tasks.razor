@@ -1,0 +1,152 @@
+@page "/zadania"
+@implements IDisposable
+@inject IServiceScopeFactory Scopes
+@inject JobBus Bus
+@inject IJSRuntime JS
+
+<PageTitle>Zadania</PageTitle>
+
+<div class="tasks-toolbar">
+    <div class="spacer"></div>
+    <button class="ctl" title="Odśwież" @onclick="Reload">@UiIcons.Ic("refresh") <span>Odśwież</span></button>
+</div>
+
+@if (_items.Count == 0)
+{
+    <div class="empty">
+        <div class="big">@UiIcons.Ic("clock")</div>
+        <p class="mb-0 text-muted">Brak zadań. Dodaj nagranie w zakładce <a href="">Pliki</a>.</p>
+    </div>
+}
+else
+{
+    <table class="table table-hover align-middle tasks">
+        <thead><tr><th>#</th><th>Nazwa</th><th>Folder</th><th>Status</th><th>Uwagi</th><th style="width:3rem"></th></tr></thead>
+        <tbody>
+            @foreach (var r in _items)
+            {
+                <tr class="@(_selected?.Id == r.Id ? "sel" : "")" @onclick="() => Select(r)">
+                    <td>@r.Id</td>
+                    <td>@r.SourceName</td>
+                    <td><code>@(r.Folder == "/" ? "~" : "~" + r.Folder)</code></td>
+                    <td>@StatusText(r.Job?.Status)</td>
+                    <td class="text-muted">@Remarks(r)</td>
+                    <td class="text-end">
+                        <button class="dots del" title="Usuń z kolejki"
+                                @onclick="() => Delete(r.Id)" @onclick:stopPropagation="true">@UiIcons.Ic("trash")</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@* ===== Panel boczny (prawa krawędź): szczegóły zadania ===== *@
+@if (_selected != null)
+{
+    <SidePanel OnClose="ClosePanel">
+        <dl class="sp-info">
+            <dt>Nazwa</dt><dd>@_selected.SourceName</dd>
+            <dt>Folder</dt><dd>@(_selected.Folder == "/" ? "~" : "~" + _selected.Folder)</dd>
+            <dt>Status</dt><dd>@StatusText(_selected.Job?.Status)</dd>
+            <dt>Utworzono</dt><dd>@_selected.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
+        </dl>
+
+        <div class="sp-section">
+            <h6>Dodatkowe informacje</h6>
+            <dl class="sp-info">
+                <dt>Język</dt>
+                <dd>@(string.IsNullOrWhiteSpace(_selected.Transcript?.Language) ? "-" : _selected.Transcript!.Language)</dd>
+                <dt>Plik transkrypcji</dt>
+                <dd>@TranscriptFile(_selected)</dd>
+            </dl>
+        </div>
+
+        @if (_selected.Job?.Status == JobStatus.Failed && _selected.Job.Error != null)
+        {
+            <div class="sp-msg err">@_selected.Job.Error</div>
+        }
+
+        @if (_selected.Summary != null)
+        {
+            <div class="sp-section">
+                <h6>Podsumowanie</h6>
+                <pre class="sp-preview">@_selected.Summary.Text</pre>
+            </div>
+        }
+
+        @if (_selected.Transcript != null)
+        {
+            <div class="sp-section">
+                <h6>Transkrypcja</h6>
+                <pre class="sp-preview">@_selected.Transcript.Text</pre>
+            </div>
+        }
+
+        <div class="sp-section">
+            <button class="btn btn-sm btn-outline-danger w-100" @onclick="() => Delete(_selected.Id)">
+                @UiIcons.Ic("trash") <span>Usuń z kolejki</span>
+            </button>
+        </div>
+    </SidePanel>
+}
+
+@code {
+    List<Recording> _items = new();
+    Recording? _selected;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Bus.JobChanged += OnJobChanged;
+        await Reload();
+    }
+
+    async Task Reload()
+    {
+        using var scope = Scopes.CreateScope();
+        var recs = scope.ServiceProvider.GetRequiredService<RecordingService>();
+        _items = await recs.ListAsync(default);
+        if (_selected != null)
+            _selected = _items.FirstOrDefault(r => r.Id == _selected.Id);
+        StateHasChanged();
+    }
+
+    void Select(Recording r) => _selected = r;
+    void ClosePanel() => _selected = null;
+
+    void OnJobChanged(int id) => InvokeAsync(Reload);
+
+    async Task Delete(int id)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Usunąć zadanie #{id} z kolejki?")) return;
+        using (var scope = Scopes.CreateScope())
+        {
+            var recs = scope.ServiceProvider.GetRequiredService<RecordingService>();
+            await recs.DeleteAsync(id, default);
+        }
+        if (_selected?.Id == id) _selected = null;
+        await Reload();
+    }
+
+    static string StatusText(JobStatus? s) => s switch
+    {
+        JobStatus.Queued => "w kolejce",
+        JobStatus.Transcribing => "w trakcie",
+        JobStatus.Transcribed => "transkrypcja",
+        JobStatus.Summarized => "podsumowanie",
+        JobStatus.Ready => "gotowe",
+        JobStatus.Failed => "błąd",
+        _ => "—"
+    };
+
+    // Dodatkowe informacje o zadaniu w kolumnie „Uwagi" (np. powód błędu).
+    static string Remarks(Recording r) =>
+        r.Job?.Status == JobStatus.Failed && !string.IsNullOrWhiteSpace(r.Job.Error)
+            ? r.Job.Error!
+            : "—";
+
+    static string TranscriptFile(Recording r) =>
+        string.IsNullOrWhiteSpace(r.Transcript?.Path) ? "-" : Path.GetFileName(r.Transcript!.Path);
+
+    public void Dispose() => Bus.JobChanged -= OnJobChanged;
+}

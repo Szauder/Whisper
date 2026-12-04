@@ -1,0 +1,219 @@
+/* ===== Ikony (monochromatyczne, outlined) ===== */
+::deep svg.i {
+    width: 1.05em;
+    height: 1.05em;
+    flex: 0 0 auto;
+    vertical-align: -0.15em;
+}
+
+/* ===== Pasek narzędzi (jedna linia: sterowanie | filtry) ===== */
+.toolbar {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    flex-wrap: wrap;
+    margin-bottom: .9rem;
+}
+.toolbar .spacer { flex: 1 1 auto; }
+.controls { display: flex; align-items: center; gap: .5rem; }
+.viewlabel { color: var(--text-muted); font-size: .9rem; }
+
+.ctl {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    border-radius: 8px;
+    padding: .3rem .7rem;
+    font-size: .88rem;
+    font-weight: 500;
+    cursor: pointer;
+    margin: 0;
+}
+.ctl:hover { background: var(--surface-3); }
+
+.viewtoggle {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.viewtoggle button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-2);
+    border: 0;
+    color: var(--text-muted);
+    padding: .35rem .6rem;
+    cursor: pointer;
+}
+.viewtoggle button + button { border-left: 1px solid var(--border-strong); }
+.viewtoggle button:hover { color: var(--text); }
+.viewtoggle button.on {
+    background: color-mix(in srgb, var(--primary) 28%, transparent);
+    color: #fff;
+}
+
+/* ===== Filtry ===== */
+.filters { display: flex; gap: .4rem; flex-wrap: wrap; }
+.chip {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: 999px;
+    padding: .25rem .8rem;
+    font-size: .85rem;
+    cursor: pointer;
+}
+.chip:hover { color: var(--text); border-color: var(--border-strong); }
+.chip.on {
+    background: color-mix(in srgb, var(--primary) 26%, transparent);
+    border-color: var(--primary);
+    color: #fff;
+}
+.chip .cnt {
+    display: inline-block;
+    margin-left: .35rem;
+    background: var(--surface-3);
+    border-radius: 999px;
+    padding: 0 .45rem;
+    font-size: .75rem;
+}
+
+/* ===== Tryb A — drzewo ===== */
+.tree { padding: .6rem; }
+
+.tnode {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    border-radius: 7px;
+    padding: .15rem .3rem;
+    position: relative;
+    min-height: 2rem;
+}
+.tnode:hover { background: var(--surface-2); }
+.tnode.file { cursor: pointer; }
+.tnode.sel { background: color-mix(in srgb, var(--primary) 20%, transparent); }
+
+.twisty {
+    width: 1.1rem;
+    flex: 0 0 1.1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: 0;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+}
+.twisty.leaf { cursor: default; }
+
+.tnode .ic { flex: 0 0 auto; display: inline-flex; color: var(--text-muted); }
+.tnode .nm { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tnode.file .nm { color: var(--text); }
+.tnode .meta { flex: 0 0 auto; color: var(--text-muted); font-size: .8rem; margin-right: .25rem; }
+
+.children { margin-left: 1rem; border-left: 1px solid var(--border); padding-left: .25rem; }
+
+.dots {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: 0;
+    color: var(--text-muted);
+    cursor: pointer;
+    line-height: 1;
+    padding: .2rem .35rem;
+    border-radius: 6px;
+    opacity: .5;
+}
+.tnode:hover .dots, tr:hover .dots, .dots:hover { opacity: 1; color: var(--text); background: var(--surface-3); }
+
+.newfolder {
+    display: flex;
+    gap: .3rem;
+    margin: .25rem 0 .25rem 1.1rem;
+}
+.newfolder .form-control { height: 1.9rem; max-width: 16rem; }
+
+/* ===== Menu kontekstowe (⋮) ===== */
+.menu-backdrop { position: fixed; inset: 0; z-index: 40; }
+.menu {
+    position: absolute;
+    top: 1.9rem;
+    left: 1.5rem;
+    z-index: 50;
+    min-width: 10rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(0,0,0,.5);
+    padding: .3rem;
+    display: flex;
+    flex-direction: column;
+}
+.menu.right { left: auto; right: .25rem; }
+.menu button, .menu label.up {
+    background: none;
+    border: 0;
+    color: var(--text);
+    text-align: left;
+    padding: .4rem .6rem;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+    font-size: .9rem;
+    font-weight: 400;
+    margin: 0;
+}
+.menu button:hover, .menu label.up:hover { background: var(--surface-3); }
+.menu button.danger { color: #ff8095; }
+.menu button.danger:hover { background: #3b1220; }
+
+/* ===== Tryb B — lista (OneDrive) ===== */
+.list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    flex-wrap: wrap;
+    margin-bottom: .6rem;
+}
+.crumbs { display: flex; align-items: center; flex-wrap: wrap; font-size: 1.05rem; }
+.crumb {
+    background: none; border: 0; color: var(--text);
+    cursor: pointer; padding: .1rem .25rem; border-radius: 6px; font-weight: 600;
+}
+.crumb:hover { background: var(--surface-2); color: var(--primary); }
+.crumbs .sep { color: var(--text-muted); margin: 0 .1rem; }
+.crumbs .sep:last-child { display: none; }
+
+.files { margin-bottom: 0; }
+.files td, .files th { border-bottom-color: var(--border); }
+.files tbody tr { cursor: pointer; }
+.files tbody tr.sel { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.files td ::deep svg.i { color: var(--text-muted); }
+.rowfolder { cursor: default; }
+.rowfolder .folderlink {
+    background: none; border: 0; color: var(--text);
+    font-weight: 600; cursor: pointer; padding: 0;
+}
+.rowfolder .folderlink:hover { color: var(--primary); text-decoration: underline; }
+
+.empty {
+    text-align: center;
+    padding: 3rem 1rem;
+    border: 1px dashed var(--border-strong);
+    border-radius: 12px;
+    background: var(--surface);
+}
+.empty .big { color: var(--text-muted); margin-bottom: .5rem; }
+.empty .big ::deep svg.i { width: 2.5rem; height: 2.5rem; }

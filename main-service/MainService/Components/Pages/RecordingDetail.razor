@@ -1,0 +1,68 @@
+@page "/recordings/{Id:int}"
+@inject IServiceScopeFactory Scopes
+
+<PageTitle>Nagranie #@Id</PageTitle>
+<a href="zadania" class="btn btn-sm btn-outline-secondary mb-3">← Wróć do zadań</a>
+
+@if (_rec == null)
+{
+    <p>Nie znaleziono nagrania #@Id.</p>
+}
+else
+{
+    <h1>@_rec.SourceName <small class="text-muted">#@_rec.Id</small></h1>
+    <p>
+        Folder: <code>@_rec.Folder</code> ·
+        Status: <span class="badge bg-info">@_rec.Job?.Status</span> ·
+        Język: <strong>@_rec.Transcript?.Language</strong>
+        @if (_rec.Transcript?.Confidence is double c) { <text> (p=@c.ToString("0.00"))</text> }
+        @if (_rec.Transcript is not null) { <text> · @_rec.Transcript.DurationSec.ToString("0") s</text> }
+    </p>
+
+    @if (_rec.Job?.Error != null)
+    {
+        <div class="alert alert-danger">Błąd: @_rec.Job.Error</div>
+    }
+
+    @if (_rec.Summary != null)
+    {
+        <div class="card p-3 mb-3">
+            <h5>Podsumowanie</h5>
+            <p style="white-space:pre-wrap">@_rec.Summary.Text</p>
+            @if (!string.IsNullOrWhiteSpace(_rec.Summary.Decisions))
+            {
+                <h6>Decyzje</h6><p style="white-space:pre-wrap">@_rec.Summary.Decisions</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(_rec.Summary.Tasks))
+            {
+                <h6>Zadania</h6><p style="white-space:pre-wrap">@_rec.Summary.Tasks</p>
+            }
+            <div class="text-muted small">Model: @_rec.Summary.Model · plik: @_rec.Summary.Path</div>
+        </div>
+    }
+
+    @if (_rec.Transcript != null)
+    {
+        <div class="card p-3">
+            <h5>Transkrypcja</h5>
+            <div class="text-muted small mb-2">plik: @_rec.Transcript.Path</div>
+            <pre style="white-space:pre-wrap;max-height:60vh;overflow:auto">@_rec.Transcript.Text</pre>
+        </div>
+    }
+    else
+    {
+        <p class="text-muted">Transkrypcja jeszcze niegotowa…</p>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    Recording? _rec;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        using var scope = Scopes.CreateScope();
+        var recs = scope.ServiceProvider.GetRequiredService<RecordingService>();
+        _rec = await recs.GetAsync(Id, default);
+    }
+}

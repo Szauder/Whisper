@@ -1,0 +1,14 @@
+# Dane runtime usługi głównej i pomocniczej (względem .slnx) — nie wersjonujemy
+storage/
+app-data/
+.audio-node/
+
+# Artefakty budowania
+bin/
+obj/
+.vs/
+
+# Baza SQLite (gdziekolwiek)
+*.db
+*.db-shm
+*.db-wal
