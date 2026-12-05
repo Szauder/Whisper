@@ -12,10 +12,20 @@ public record TranscriptionResult(
 public record TranscriptSegment(double Start, double End, string Text);
 
 /// <summary>
-/// Odpowiednik NODE-AUDIO: dekoduje plik przez ffmpeg do WAV 16 kHz mono i transkrybuje
+/// Źródło transkrypcji. Dwie implementacje: lokalny <see cref="WhisperService"/> (whisper.cpp
+/// w tym samym procesie) oraz <see cref="AudioProxyClient"/> (zdalna usługa NODE-AUDIO po HTTP).
+/// Wybór zależy od konfiguracji <c>Nodes:AudioUrl</c> (patrz Program.cs).
+/// </summary>
+public interface ITranscriber
+{
+    Task<TranscriptionResult> TranscribeAsync(string inputPath, CancellationToken ct);
+}
+
+/// <summary>
+/// Lokalny odpowiednik NODE-AUDIO: dekoduje plik przez ffmpeg do WAV 16 kHz mono i transkrybuje
 /// lokalnym whisper.cpp (whisper-cli.exe), wykrywając język.
 /// </summary>
-public class WhisperService
+public class WhisperService : ITranscriber
 {
     private readonly WhisperOptions _w;
     private readonly AppOptions _app;

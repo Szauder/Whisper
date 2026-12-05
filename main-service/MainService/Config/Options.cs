@@ -50,6 +50,18 @@ public class LlmOptions
     public int TimeoutSeconds { get; set; } = 600;
 }
 
+public class NodesOptions
+{
+    public const string Section = "Nodes";
+    // Adres zdalnej usługi transkrypcji (proxy-audio / NODE-AUDIO). Gdy ustawiony, transkrypcja
+    // idzie po HTTP do tej usługi; gdy pusty, używany jest lokalny whisper.cpp (WhisperService).
+    public string AudioUrl { get; set; } = "";
+    // Adres usługi LLM (proxy-text / NODE-LLM) — informacyjnie. LLM podłączamy przez Llm:BaseUrl.
+    public string LlmUrl { get; set; } = "";
+    // Limit czasu zdalnej transkrypcji (długie nagrania).
+    public int AudioTimeoutSeconds { get; set; } = 3600;
+}
+
 public class RagOptions
 {
     public const string Section = "Rag";

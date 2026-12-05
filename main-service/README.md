@@ -79,8 +79,13 @@ Albo użyj skrótu z katalogu głównego repo:
 - `App:Database` — baza SQLite (`../app-data/app.db`).
   > Foldery `storage/`, `app-data/`, `.audio-node/` leżą obok `.slnx` i są w `.gitignore` (dane runtime,
   > bez plików przykładowych — na develop użytkownik sam dodaje nagrania).
-- `Whisper:CliPath` / `ModelPath` / `FfmpegPath` — ścieżki do whisper.cpp i ffmpeg.
-- `Llm:BaseUrl` / `Model` — adres i nazwa modelu LLM (llama.cpp / LM Studio).
+- `Nodes:AudioUrl` — adres usługi `proxy-audio` (NODE-AUDIO). Gdy ustawiony (domyślnie
+  `http://localhost:8001`), transkrypcja idzie po HTTP do tej usługi; gdy pusty — używany jest
+  lokalny whisper.cpp (`WhisperService`). `Nodes:LlmUrl` — adres `proxy-text` (informacyjnie).
+- `Whisper:CliPath` / `ModelPath` / `FfmpegPath` — ścieżki do whisper.cpp i ffmpeg (tryb lokalny,
+  gdy `Nodes:AudioUrl` jest pusty).
+- `Llm:BaseUrl` / `Model` — adres i nazwa modelu LLM. Domyślnie wskazuje na `proxy-text`
+  (`http://localhost:8002/v1`), które przekazuje zapytania do llama.cpp / LM Studio.
 - `Pipeline:Prefetch` — pojemność hand-offu (1 = bez kolejkowania); `*Concurrency` — konsumenci na etap (1).
 - `Rag:TopK` / `ChunkChars` — parametry wyszukiwania.
 - `Security:PowerShellAllowlist` — dozwolone polecenia w trybie hardened.

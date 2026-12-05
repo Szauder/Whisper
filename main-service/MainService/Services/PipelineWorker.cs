@@ -58,7 +58,7 @@ public class PipelineWorker : BackgroundService
         {
             case JobStage.Transcribe:
             {
-                var whisper = sp.GetRequiredService<WhisperService>();
+                var whisper = sp.GetRequiredService<ITranscriber>();
                 var store = sp.GetRequiredService<TranscriptStore>();
 
                 // Oznacz, że transkrypcja rzeczywiście się rozpoczęła (stan „w trakcie") — UI pokaże postęp.

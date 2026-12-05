@@ -14,8 +14,10 @@ builder.Services.Configure<WhisperOptions>(builder.Configuration.GetSection(Whis
 builder.Services.Configure<LlmOptions>(builder.Configuration.GetSection(LlmOptions.Section));
 builder.Services.Configure<RagOptions>(builder.Configuration.GetSection(RagOptions.Section));
 builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.Section));
+builder.Services.Configure<NodesOptions>(builder.Configuration.GetSection(NodesOptions.Section));
 
 var appOpts = builder.Configuration.GetSection(AppOptions.Section).Get<AppOptions>() ?? new AppOptions();
+var nodeOpts = builder.Configuration.GetSection(NodesOptions.Section).Get<NodesOptions>() ?? new NodesOptions();
 
 // --- Foldery danych (usługa główna): storage (nagrania + transkrypcje) oraz baza SQLite ---
 Directory.CreateDirectory(Path.GetFullPath(appOpts.StoragePath));
@@ -36,6 +38,20 @@ builder.Services.AddSingleton<TranscriptStore>();
 builder.Services.AddSingleton<AudioIngestService>();
 builder.Services.AddSingleton<WhisperService>();
 builder.Services.AddSingleton<PowerShellRunner>();
+
+// Transkrypcja: lokalny whisper.cpp albo zdalna usługa NODE-AUDIO (proxy-audio) po HTTP.
+// Decyduje konfiguracja Nodes:AudioUrl — ustawiona => proxy, pusta => lokalnie.
+if (!string.IsNullOrWhiteSpace(nodeOpts.AudioUrl))
+{
+    builder.Services.AddHttpClient<ITranscriber, AudioProxyClient>();
+    Console.WriteLine($"[Nodes] Transkrypcja przez proxy-audio: {nodeOpts.AudioUrl}");
+}
+else
+{
+    builder.Services.AddSingleton<ITranscriber>(sp => sp.GetRequiredService<WhisperService>());
+    Console.WriteLine("[Nodes] Transkrypcja lokalna (whisper.cpp w procesie usługi głównej).");
+}
+
 builder.Services.AddHttpClient<LlmClient>();
 builder.Services.AddScoped<SummaryService>();
 builder.Services.AddScoped<RecordingService>();
