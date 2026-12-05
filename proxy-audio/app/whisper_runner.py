@@ -19,9 +19,14 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from .config import Settings
+from .process_guard import guard
 
 # Dopasowuje fragment "p = 0.98" (pewność wykrycia języka) w stderr whisper-cli.
 _LANG_CONF_RE = re.compile(r"p\s*=\s*([0-9]*\.?[0-9]+)", re.IGNORECASE)
+
+# Maksymalnie JEDEN proces modelu (whisper-cli) naraz. Równoległe żądania /transcribe
+# czekają w kolejce na tę blokadę — spełnia wymóg „max jeden proces modelu AI".
+_model_lock = asyncio.Lock()
 
 
 class WhisperError(Exception):
@@ -48,15 +53,26 @@ async def _run_process(
     exe: str, args: List[str], timeout_seconds: int
 ) -> ProcessResult:
     """Uruchamia proces asynchronicznie i zwraca kod wyjścia + strumienie."""
+    extra = {}
+    # Linux: dziecko dostaje SIGKILL po śmierci rodzica (na Windows preexec_fn jest niedozwolone).
+    preexec = guard.posix_preexec()
+    if preexec is not None:
+        extra["preexec_fn"] = preexec
+
     try:
         proc = await asyncio.create_subprocess_exec(
             exe,
             *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **extra,
         )
     except FileNotFoundError as exc:
         raise WhisperError(f"Nie znaleziono pliku wykonywalnego: {exe}") from exc
+
+    # Windows: przypnij proces potomny do joba kill-on-close — zginie razem z proxy
+    # nawet przy twardym zabiciu usługi (brak osieroconych whisper-cli/ffmpeg).
+    guard.assign_pid(proc.pid)
 
     try:
         stdout_b, stderr_b = await asyncio.wait_for(
@@ -195,7 +211,9 @@ async def transcribe(settings: Settings, input_path: str) -> ParsedTranscription
             out_base,
         ]
 
-        res = await _run_process(settings.whisper_cli, args, timeout_seconds=3600)
+        # Tylko jeden proces whisper-cli naraz (max jeden proces modelu AI).
+        async with _model_lock:
+            res = await _run_process(settings.whisper_cli, args, timeout_seconds=3600)
         if res.exit_code != 0:
             raise WhisperError(
                 f"whisper-cli zakończył się kodem {res.exit_code}: {_trim(res.stderr)}"

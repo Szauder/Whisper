@@ -13,10 +13,12 @@ from typing import Any
 import httpx
 
 from .config import settings
+from .llm_server import llm_server
 
 
 def _base_url() -> str:
-    return settings.LLM_UPSTREAM_URL.rstrip("/")
+    # Gdy proxy zarządza modelem — kierujemy do procesu potomnego; inaczej do upstreamu.
+    return llm_server.effective_base()
 
 
 def _headers() -> dict[str, str]:

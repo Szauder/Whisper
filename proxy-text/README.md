@@ -5,7 +5,7 @@ z `OPIS_PROJEKTU.md` (sekcje 9 i 13). Stoi **pomiędzy** serwerem modelu języko
 (llama.cpp / LM Studio z API zgodnym z OpenAI) a usługą główną C# (**NODE-MAIN**).
 
 ```
-NODE-MAIN (C#)  ──►  proxy-text (NODE-LLM)  ──►  serwer LLM (llama.cpp / LM Studio)
+NODE-MAIN (C#)  ──►  proxy-text (NODE-LLM)  ──►  llama-server (proces POTOMNY proxy)
    Llm:BaseUrl         :8002  /v1/...               /v1/chat/completions, /v1/models
 ```
 
@@ -13,6 +13,9 @@ Proxy wystawia **ten sam interfejs zgodny z OpenAI**, dlatego usługa główna
 integruje się bez zmian w kodzie — wystarczy przestawić `Llm:BaseUrl` na ten proxy.
 Dodatkowo proxy dokłada:
 
+- **zarządzanie procesem modelu** — przy starcie uruchamia **dokładnie jeden**
+  `llama-server` jako **proces potomny** i kieruje do niego ruch; proces modelu
+  **ginie razem z proxy**, także przy twardym zabiciu usługi (patrz niżej),
 - **warstwę bezpieczeństwa MODE** (`vulnerable` / `hardened`) — demo *indirect
   prompt injection* na potrzeby zajęć z cyberbezpieczeństwa (OPIS §13),
 - **pomocniczy endpoint `/summarize`** — podsumowanie transkrypcji zgodne z
@@ -24,9 +27,13 @@ główna (OPIS §2.2 — NODE-LLM z największą ilością RAM pod model).
 ## Wymagania
 
 - Python 3.11+ (testowane na 3.13).
-- Uruchomiony serwer LLM zgodny z OpenAI (llama.cpp / LM Studio) pod adresem
-  z `LLM_UPSTREAM_URL`. **Proxy startuje nawet gdy serwer LLM jest wyłączony** —
-  `/healthz` zwróci wtedy `upstreamReachable: false`.
+- **Tryb zarządzany (domyślny, `LLM_MANAGED=true`):** dostęp do binarki
+  `llama-server` i pliku modelu `.gguf` (ścieżki w `LLM_SERVER_EXE` /
+  `LLM_SERVER_MODEL`). Proxy uruchomi model samo.
+- **Tryb forwardera (`LLM_MANAGED=false`):** osobno uruchomiony serwer LLM zgodny
+  z OpenAI pod `LLM_UPSTREAM_URL`.
+- **Proxy startuje nawet gdy model jest niedostępny** — `/healthz` zwróci wtedy
+  `modelProcessRunning`/`upstreamReachable: false`, a błąd wyjdzie dopiero przy użyciu LLM.
 
 ## Uruchomienie
 
@@ -57,10 +64,17 @@ Konfiguracja: skopiuj `.env.example` do `.env` i dostosuj (albo ustaw zmienne
 | `HOST` | `0.0.0.0` | Adres nasłuchu HTTP. |
 | `PORT` | `8002` | Port nasłuchu. |
 | `MODE` | `vulnerable` | Przełącznik bezpieczeństwa: `vulnerable` / `hardened`. |
-| `LLM_UPSTREAM_URL` | `http://localhost:8081/v1` | Adres upstreamowego serwera LLM (OpenAI-compatible). |
+| `LLM_UPSTREAM_URL` | `http://localhost:8081/v1` | Adres zewnętrznego serwera LLM — używany, gdy `LLM_MANAGED=false` lub brak binarki. |
 | `LLM_MODEL` | `qwen2.5-3b-instruct` | Nazwa modelu używana w `/summarize`. |
-| `LLM_API_KEY` | `lm-studio` | Klucz Bearer przekazywany do upstreamu. |
-| `TIMEOUT_SECONDS` | `600` | Timeout wywołań do upstreamu. |
+| `LLM_API_KEY` | `lm-studio` | Klucz Bearer przekazywany do serwera LLM. |
+| `LLM_MANAGED` | `true` | `true` = proxy uruchamia i nadzoruje jeden `llama-server` jako proces potomny; `false` = forwarder do `LLM_UPSTREAM_URL`. |
+| `LLM_SERVER_EXE` | *(ścieżka)* | Binarka `llama-server.exe` (tryb zarządzany). |
+| `LLM_SERVER_MODEL` | *(ścieżka)* | Plik modelu `.gguf` (tryb zarządzany). |
+| `LLM_SERVER_HOST` / `LLM_SERVER_PORT` | `127.0.0.1` / `8081` | Adres, pod którym proxy uruchamia model i do niego kieruje. |
+| `LLM_SERVER_CTX` / `LLM_SERVER_THREADS` | `8192` / `6` | Rozmiar kontekstu i liczba wątków modelu. |
+| `LLM_SERVER_EXTRA_ARGS` | *(puste)* | Dodatkowe argumenty do `llama-server`. |
+| `LLM_SERVER_STARTUP_TIMEOUT` | `120` | Ile sekund czekać na gotowość modelu przy starcie. |
+| `TIMEOUT_SECONDS` | `600` | Timeout wywołań do serwera LLM. |
 | `TEMPERATURE` | `0.3` | Temperatura dla `/summarize`. |
 | `SUMMARY_MAX_TOKENS` | `700` | Domyślny limit tokenów odpowiedzi w `/summarize`. |
 | `MAX_INPUT_CHARS` | `200000` | Limit długości wejścia (wymuszany TYLKO w `hardened`). |
@@ -69,7 +83,7 @@ Konfiguracja: skopiuj `.env.example` do `.env` i dostosuj (albo ustaw zmienne
 
 | Metoda i endpoint | Działanie |
 |---|---|
-| `GET /healthz` | Żywotność + sonda upstreamu: `{status, mode, upstream, upstreamReachable}`. Zawsze 200, nawet gdy LLM wyłączony. |
+| `GET /healthz` | Żywotność + stan modelu: `{status, mode, upstream, upstreamReachable, managed, modelProcessRunning}`. Zawsze 200, nawet gdy model wyłączony. |
 | `GET /v1/models` | Przekazuje listę modeli z upstreamu (`GET {upstream}/models`). |
 | `POST /v1/chat/completions` | **Drop-in dla NODE-MAIN** — przekazuje ciało 1:1 do upstreamu i zwraca JSON bez zmian. Obsługuje `stream:false`; dla `stream:true` robi passthrough SSE. |
 | `POST /summarize` | Podsumowanie transkrypcji. |
@@ -90,6 +104,23 @@ Odpowiedź (zgodna z OPIS §6.4 `SummarizeResult`):
 
 `decisions` / `tasks` są parsowane best-effort z JSON zwróconego przez model.
 Gdy model nie zwróci struktury — całość trafia do `summary`, a listy pozostają puste.
+
+## Zarządzanie procesem modelu
+
+W trybie `LLM_MANAGED=true` proxy utrzymuje **maksymalnie jeden** proces modelu
+(`llama-server`) i uruchamia go jako **proces potomny**:
+
+- **Jeden proces** — start jest chroniony blokadą (`asyncio.Lock`), więc równoległe
+  żądania nie wystartują drugiego serwera; istniejący jest współdzielony.
+- **Ginie razem z proxy** — nawet przy niekontrolowanym zamknięciu usługi
+  (`taskkill /F`, crash). Na Windows realizuje to **Job Object** z flagą
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (gdy znika proces proxy trzymający uchwyt
+  joba, system ubija model); na Linuksie `PR_SET_PDEATHSIG=SIGKILL`. Dzięki temu
+  nie zostają osierocone procesy modelu zajmujące RAM/VRAM.
+- Przy czystym zamknięciu (lifespan) proxy dodatkowo samo zatrzymuje model.
+
+> Zweryfikowane: twarde zabicie procesu proxy (`taskkill /F`, z pominięciem
+> sprzątania w Pythonie) natychmiast ubija proces `llama-server`.
 
 ## Warstwa bezpieczeństwa (MODE)
 
@@ -130,9 +161,11 @@ proxy-text/
 │  ├─ __init__.py
 │  ├─ config.py       # ustawienia z env/.env (pydantic-settings)
 │  ├─ schemas.py      # modele Pydantic
-│  ├─ llm_client.py   # async httpx forwarder do upstreamu
+│  ├─ llm_client.py   # async httpx forwarder do modelu/upstreamu
+│  ├─ llm_server.py   # nadzorca JEDNEGO procesu llama-server (dziecko proxy)
+│  ├─ process_guard.py# Job kill-on-close (Windows) / PR_SET_PDEATHSIG (Linux)
 │  ├─ prompts.py      # prompt /summarize + składanie zależne od MODE
-│  └─ main.py         # aplikacja FastAPI + endpointy
+│  └─ main.py         # aplikacja FastAPI + endpointy + lifespan (start/stop modelu)
 ├─ requirements.txt
 ├─ .env.example
 ├─ .gitignore

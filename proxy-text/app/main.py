@@ -8,6 +8,7 @@ oraz pomocniczy endpoint /summarize (§6.4).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from typing import Any
@@ -18,6 +19,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from . import __version__
 from .config import settings
 from .llm_client import llm_client
+from .llm_server import llm_server
 from .prompts import build_summary_messages
 from .schemas import (
     ChatCompletionsRequest,
@@ -26,6 +28,22 @@ from .schemas import (
     SummarizeResponse,
 )
 
+
+@contextlib.asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Start/stop pojedynczego procesu modelu LLM zarządzanego przez proxy.
+
+    Start modelu nie blokuje uruchomienia usługi — gdy model nie wstanie, /healthz
+    i tak odpowiada, a błąd wyjdzie dopiero przy próbie użycia LLM.
+    """
+    with contextlib.suppress(Exception):
+        await llm_server.ensure_started()
+    try:
+        yield
+    finally:
+        llm_server.stop()
+
+
 app = FastAPI(
     title="proxy-text (NODE-LLM)",
     version=__version__,
@@ -33,6 +51,7 @@ app = FastAPI(
         "Proxy HTTP zgodny z OpenAI, stojący pomiędzy serwerem LLM a usługą "
         "główną C#. Dokłada przełącznik bezpieczeństwa MODE i endpoint /summarize."
     ),
+    lifespan=lifespan,
 )
 
 
@@ -48,8 +67,10 @@ async def healthz() -> HealthResponse:
     return HealthResponse(
         status="ok",
         mode=settings.MODE,
-        upstream=settings.LLM_UPSTREAM_URL,
+        upstream=llm_server.effective_base(),
         upstreamReachable=reachable,
+        managed=settings.LLM_MANAGED,
+        modelProcessRunning=llm_server.is_running(),
     )
 
 
@@ -58,6 +79,8 @@ async def healthz() -> HealthResponse:
 @app.get("/v1/models")
 async def list_models() -> JSONResponse:
     """Przekazuje listę modeli z upstreamu (GET {upstream}/models)."""
+    with contextlib.suppress(Exception):
+        await llm_server.ensure_started()
     try:
         data = await llm_client.models()
     except Exception as exc:  # noqa: BLE001 — chcemy czytelny 502 dla klienta
@@ -75,6 +98,9 @@ async def chat_completions(req: ChatCompletionsRequest):
     passthrough strumienia text/event-stream.
     """
     body: dict[str, Any] = req.model_dump(exclude_none=True)
+
+    with contextlib.suppress(Exception):
+        await llm_server.ensure_started()
 
     if body.get("stream"):
         # Passthrough strumienia SSE z upstreamu.
@@ -156,6 +182,9 @@ def _parse_structured(content: str) -> tuple[str, list[str], list[str]]:
 @app.post("/summarize", response_model=SummarizeResponse)
 async def summarize(req: SummarizeRequest) -> SummarizeResponse:
     """Buduje prompt podsumowania (zależny od MODE), woła upstream, parsuje wynik."""
+    with contextlib.suppress(Exception):
+        await llm_server.ensure_started()
+
     max_tokens = req.maxTokens or settings.SUMMARY_MAX_TOKENS
     messages = build_summary_messages(req.transcript, req.language)
 

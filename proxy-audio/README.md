@@ -25,6 +25,16 @@ Komunikacja odbywa się po sieci przez HTTP (`POST /transcribe`).
 To zachowanie **odwzorowuje** logikę `WhisperService.cs` z usługi głównej — ta sama
 kolejność ffmpeg → whisper-cli, te same argumenty i to samo parsowanie.
 
+## Procesy modelu (jeden naraz, ginące z usługą)
+
+- **Maksymalnie jeden proces modelu** — uruchomienia `whisper-cli` chroni blokada
+  (`asyncio.Lock`), więc równoległe żądania `/transcribe` czekają w kolejce i nigdy
+  nie startują dwóch transkrypcji jednocześnie.
+- **Procesy potomne giną razem z proxy** — `whisper-cli` (i `ffmpeg`) są dziećmi
+  procesu usługi i są przypisywane do **Job Object** z `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+  (Windows) / `PR_SET_PDEATHSIG` (Linux). Nawet twarde zabicie usługi (`taskkill /F`,
+  crash) nie zostawia osieroconego `whisper-cli`. Realizuje to `app/process_guard.py`.
+
 ## Wymagania
 
 - **Python 3.11+**.

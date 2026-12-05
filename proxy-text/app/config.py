@@ -19,10 +19,32 @@ class Settings(BaseSettings):
     # Przełącznik bezpieczeństwa: "vulnerable" | "hardened" (OPIS §13)
     MODE: str = "vulnerable"
 
-    # Upstream — prawdziwy serwer LLM zgodny z OpenAI (llama.cpp / LM Studio)
+    # Upstream — prawdziwy serwer LLM zgodny z OpenAI (llama.cpp / LM Studio).
+    # Używany, gdy proxy NIE zarządza modelem (LLM_MANAGED=false) lub nie znajdzie binarki.
     LLM_UPSTREAM_URL: str = "http://localhost:8081/v1"
     LLM_MODEL: str = "qwen2.5-3b-instruct"
     LLM_API_KEY: str = "lm-studio"
+
+    # --- Zarządzanie procesem modelu (llama-server) ---
+    # Gdy włączone, proxy samo uruchamia DOKŁADNIE JEDEN serwer llama.cpp jako proces
+    # potomny i przekazuje do niego ruch. Proces modelu ginie razem z proxy (patrz
+    # process_guard). Gdy wyłączone lub brak binarki/modelu — proxy jest zwykłym
+    # forwarderem do LLM_UPSTREAM_URL.
+    LLM_MANAGED: bool = True
+    LLM_SERVER_EXE: str = (
+        "C:/Users/Dawid/Desktop/llm/modele/"
+        "qwen2.5-3b-instruct-q4_k_m_llama.cpp-b12950/bin/llama-server.exe"
+    )
+    LLM_SERVER_MODEL: str = (
+        "C:/Users/Dawid/Desktop/llm/modele/"
+        "qwen2.5-3b-instruct-q4_k_m_llama.cpp-b12950/models/qwen2.5-3b-instruct-q4_k_m.gguf"
+    )
+    LLM_SERVER_HOST: str = "127.0.0.1"
+    LLM_SERVER_PORT: int = 8081
+    LLM_SERVER_CTX: int = 8192
+    LLM_SERVER_THREADS: int = 6
+    LLM_SERVER_EXTRA_ARGS: str = ""
+    LLM_SERVER_STARTUP_TIMEOUT: int = 120
 
     # Parametry wywołań
     TIMEOUT_SECONDS: int = 600

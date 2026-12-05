@@ -14,6 +14,9 @@ class HealthResponse(BaseModel):
     mode: str
     upstream: str
     upstreamReachable: bool
+    # Czy proxy samo zarządza procesem modelu i czy ten proces aktualnie działa.
+    managed: bool = False
+    modelProcessRunning: bool = False
 
 
 # --- /summarize -------------------------------------------------------------
