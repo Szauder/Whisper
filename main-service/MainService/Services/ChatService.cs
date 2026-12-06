@@ -19,7 +19,7 @@ public class ChatService
 {
     private readonly AppDbContext _db;
     private readonly SearchIndex _search;
-    private readonly TranscriptStore _store;
+    private readonly StorageClient _storage;
     private readonly PowerShellRunner _ps;
     private readonly LlmClient _llm;
     private readonly LlmOptions _llmo;
@@ -27,11 +27,11 @@ public class ChatService
     private readonly AppOptions _app;
     private readonly ILogger<ChatService> _log;
 
-    public ChatService(AppDbContext db, SearchIndex search, TranscriptStore store, PowerShellRunner ps,
+    public ChatService(AppDbContext db, SearchIndex search, StorageClient storage, PowerShellRunner ps,
         LlmClient llm, IOptions<LlmOptions> llmo, IOptions<RagOptions> rag, IOptions<AppOptions> app,
         ILogger<ChatService> log)
     {
-        _db = db; _search = search; _store = store; _ps = ps; _llm = llm;
+        _db = db; _search = search; _storage = storage; _ps = ps; _llm = llm;
         _llmo = llmo.Value; _rag = rag.Value; _app = app.Value; _log = log;
     }
 
@@ -94,7 +94,7 @@ public class ChatService
         switch (name)
         {
             case "list_folders":
-                return string.Join("\n", _store.ListFolders());
+                return string.Join("\n", (await _storage.ListFoldersAsync(ct)).Select(f => f.Path));
 
             case "read_transcript":
             {

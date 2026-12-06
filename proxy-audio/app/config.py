@@ -26,20 +26,18 @@ class Settings(BaseSettings):
     # Przełącznik bezpieczeństwa (OWASP demo): vulnerable | hardened
     mode: str = "vulnerable"
 
-    # Ścieżki do zainstalowanych binariów (realne domyślne wartości na tej maszynie)
+    # Ścieżki do binariów. Domyślnie względem katalogu usługi (CWD przy starcie):
+    # modele leżą w ../../modele (obok folderu projekty). Konkretną maszynę nadpisz w .env.
     whisper_cli: str = (
-        "C:/Users/Dawid/Desktop/llm/modele/"
+        "../../modele/"
         "whisper-small_whisper.cpp-v1.9.6/Release/whisper-cli.exe"
     )
     whisper_model: str = (
-        "C:/Users/Dawid/Desktop/llm/modele/"
+        "../../modele/"
         "whisper-small_whisper.cpp-v1.9.6/models/ggml-small.bin"
     )
-    ffmpeg_path: str = (
-        "C:/Users/Dawid/AppData/Local/Microsoft/WinGet/Packages/"
-        "Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/"
-        "ffmpeg-9.1-full_build/bin/ffmpeg.exe"
-    )
+    # ffmpeg z PATH (albo pełna ścieżka w .env).
+    ffmpeg_path: str = "ffmpeg"
 
     # Parametry transkrypcji
     language: str = "auto"
@@ -49,6 +47,20 @@ class Settings(BaseSettings):
     max_file_mb: int = 512
     incoming_dir: str = "./incoming"
     allowed_extensions: str = ".mp3,.mp4,.wav,.flac,.ogg,.m4a"
+
+    # --- Integracja z usługą Storage (wg KONTRAKTU) ---
+    # Bazowy adres usługi Storage (jedyny zapisujący pliki na współdzielonym folderze).
+    storage_base_url: str = "http://localhost:5080"
+
+    # --- RabbitMQ (wg KONTRAKTU) ---
+    rabbit_host: str = "localhost"
+    rabbit_port: int = 5672
+    rabbit_user: str = "guest"
+    rabbit_password: str = "guest"
+
+    # Nazwy kolejek (durable). Konsumujemy `audio.transcribe`, publikujemy do `jobs.results`.
+    transcribe_queue: str = "audio.transcribe"
+    results_queue: str = "jobs.results"
 
     @field_validator("mode")
     @classmethod

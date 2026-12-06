@@ -50,6 +50,24 @@ public class LlmOptions
     public int TimeoutSeconds { get; set; } = 600;
 }
 
+public class StorageOptions
+{
+    public const string Section = "Storage";
+    // Adres usługi Storage (jedyny zapisujący pliki na współdzielonym folderze).
+    public string BaseUrl { get; set; } = "http://localhost:5080";
+}
+
+public class RabbitOptions
+{
+    public const string Section = "Rabbit";
+    public string Host { get; set; } = "localhost";
+    public int Port { get; set; } = 5672;
+    public string User { get; set; } = "guest";
+    public string Password { get; set; } = "guest";
+    // prefetch=1 + ręczny ack (kontrakt): konsument bierze jedno zadanie naraz.
+    public int Prefetch { get; set; } = 1;
+}
+
 public class NodesOptions
 {
     public const string Section = "Nodes";

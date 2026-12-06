@@ -57,3 +57,77 @@ tr:hover .dots, .dots:hover { opacity: 1; }
 }
 .empty .big { color: var(--text-muted); margin-bottom: .5rem; }
 .empty .big ::deep svg.i { width: 2.5rem; height: 2.5rem; }
+
+/* ===== Filtr stanów (wielokrotny wybór, styl Proxmox) ===== */
+.statefilter { position: relative; }
+.ddbtn { gap: .5rem; }
+.ddbtn strong { font-weight: 600; }
+.filter-backdrop { position: fixed; inset: 0; z-index: 40; }
+.filter-pop {
+    position: absolute;
+    top: 2.2rem;
+    left: 0;
+    z-index: 50;
+    min-width: 15rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(0,0,0,.5);
+    padding: .3rem;
+    display: flex;
+    flex-direction: column;
+}
+/* Pozycja filtra = klikalny wiersz (styl list wyboru Proxmox): „ptaszek" z lewej gdy wybrane. */
+.fopt {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    width: 100%;
+    padding: .4rem .55rem;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+    border-radius: 7px;
+    cursor: pointer;
+    font-size: .9rem;
+    margin: 0;
+}
+.fopt:hover { background: var(--surface-3); }
+.fopt .fcheck {
+    flex: 0 0 1.1rem;
+    width: 1.1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+}
+.fopt.on { color: var(--text); }
+.fopt .fopt-label { flex: 1 1 auto; }
+.fopt .fcount {
+    color: var(--text-muted);
+    background: var(--surface-3);
+    border-radius: 10px;
+    padding: 0 .45rem;
+    font-size: .76rem;
+    min-width: 1.4rem;
+    text-align: center;
+}
+
+/* ===== Referencja do pliku w panelu (transkrypcja / podsumowanie) ===== */
+/* Lista „Nazwa pliku / Folder" używa stylu .sp-info (jak reszta panelu). */
+.fileref { margin-bottom: .5rem; }
+.fr-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.fr-ic {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    color: var(--text);                /* ten sam kolor czcionki co reszta panelu */
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    padding: .3rem .55rem;
+    border-radius: 7px;
+    text-decoration: none;
+    font-size: .82rem;
+}
+.fr-ic:hover { background: var(--surface-3); color: var(--text); }

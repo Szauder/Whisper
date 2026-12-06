@@ -24,13 +24,29 @@ public class AudioIngestService
         Directory.CreateDirectory(IncomingDir);
     }
 
-    public async Task<IngestResult> SaveAsync(Stream content, string sourceName, CancellationToken ct)
+    public Task<IngestResult> SaveAsync(Stream content, string sourceName, CancellationToken ct)
+        => SaveAsync(content, sourceName, null, null, ct);
+
+    /// <summary>
+    /// Zapisuje strumień wejściowy, walidując wg MODE. Opcjonalnie:
+    /// <paramref name="destinationDir"/> — docelowy katalog (domyślnie folder roboczy <see cref="IncomingDir"/>;
+    /// wgrywanie z UI podaje tu folder trwałego storage, aby plik od razu był widoczny bez kolejkowania);
+    /// <paramref name="onProgress"/> — wołany synchronicznie po każdej porcji z sumą przesłanych bajtów
+    /// (źródło paska postępu wgrywania w UI).
+    /// </summary>
+    public async Task<IngestResult> SaveAsync(
+        Stream content, string sourceName, string? destinationDir, Action<long>? onProgress, CancellationToken ct)
     {
         var ext = Path.GetExtension(sourceName).ToLowerInvariant();
         if (_app.AllowedExtensions.Length > 0 && !_app.AllowedExtensions.Contains(ext))
             throw new InvalidOperationException($"Niedozwolone rozszerzenie: {ext}");
 
         var fileId = Guid.NewGuid().ToString("N");
+
+        var baseDir = string.IsNullOrWhiteSpace(destinationDir)
+            ? IncomingDir
+            : Path.GetFullPath(destinationDir);
+        Directory.CreateDirectory(baseDir);
 
         string storedName;
         if (_app.ModeEnum == AppMode.Hardened)
@@ -44,8 +60,8 @@ public class AudioIngestService
             storedName = sourceName;
         }
 
-        var dest = Path.GetFullPath(Path.Combine(IncomingDir, storedName));
-        if (_app.ModeEnum == AppMode.Hardened && !dest.StartsWith(IncomingDir, StringComparison.OrdinalIgnoreCase))
+        var dest = Path.GetFullPath(Path.Combine(baseDir, storedName));
+        if (_app.ModeEnum == AppMode.Hardened && !dest.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Wykryto próbę path traversal.");
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
 
@@ -69,6 +85,7 @@ public class AudioIngestService
                 }
                 sha.TransformBlock(buffer, 0, read, null, 0);
                 await fs.WriteAsync(buffer.AsMemory(0, read), ct);
+                onProgress?.Invoke(total);
             }
             sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
             size = total;

@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import threading
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import JSONResponse
@@ -22,6 +24,34 @@ from . import whisper_runner
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("proxy-audio")
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Cykl życia usługi: na starcie uruchamiamy konsumenta kolejki `audio.transcribe`.
+
+    Konsument działa w osobnym wątku-demonie z własnym (blokującym) połączeniem pika,
+    więc serwer HTTP (m.in. /alive) odpowiada od razu — nawet gdy RabbitMQ jest chwilowo
+    niedostępny (wątek sam ponawia połączenie z backoffem). Import workera jest leniwy,
+    aby ewentualny problem z zależnościami nie blokował startu HTTP.
+    """
+    stop_event = threading.Event()
+    worker_thread = None
+    try:
+        from . import queue_worker  # import leniwy — bezpieczny start HTTP
+        worker_thread = queue_worker.start_worker_thread(stop_event)
+        log.info("Wątek konsumenta kolejki audio.transcribe uruchomiony.")
+    except Exception:  # pragma: no cover - HTTP ma działać mimo problemu z workerem
+        log.exception("Nie udało się uruchomić wątku konsumenta kolejki.")
+
+    try:
+        yield
+    finally:
+        # Sygnał zatrzymania (wątek-demon i tak nie blokuje zamknięcia procesu).
+        stop_event.set()
+        if worker_thread is not None:
+            worker_thread.join(timeout=2.0)
+
+
 app = FastAPI(
     title="NODE-AUDIO — proxy transkrypcji (whisper.cpp)",
     version="1.0.0",
@@ -29,6 +59,7 @@ app = FastAPI(
         "Sieciowy proxy HTTP między modelem transkrypcji (whisper.cpp) a usługą "
         "główną NODE-MAIN. Uruchamiany jako niezależna usługa."
     ),
+    lifespan=lifespan,
 )
 
 
@@ -58,6 +89,12 @@ async def healthz() -> HealthResult:
         whisperReady=whisper_ready,
         ffmpegReady=ffmpeg_ready,
     )
+
+
+@app.get("/alive")
+async def alive() -> JSONResponse:
+    """Lekka sonda żywotności (bez sprawdzania zależności) — dla panelu Status NODE-MAIN."""
+    return JSONResponse(status_code=200, content={"status": "alive", "node": "NODE-AUDIO"})
 
 
 @app.get("/capabilities", response_model=CapabilitiesResult)

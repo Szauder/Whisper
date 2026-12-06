@@ -9,8 +9,6 @@ oraz pomocniczy endpoint /summarize (§6.4).
 from __future__ import annotations
 
 import contextlib
-import json
-import re
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -20,7 +18,9 @@ from . import __version__
 from .config import settings
 from .llm_client import llm_client
 from .llm_server import llm_server
+from .parsing import extract_content, extract_usage, parse_structured
 from .prompts import build_summary_messages
+from .queue_worker import start_worker, stop_worker
 from .schemas import (
     ChatCompletionsRequest,
     HealthResponse,
@@ -31,16 +31,22 @@ from .schemas import (
 
 @contextlib.asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Start/stop pojedynczego procesu modelu LLM zarządzanego przez proxy.
+    """Start/stop procesu modelu LLM oraz wątku konsumenta kolejki.
 
     Start modelu nie blokuje uruchomienia usługi — gdy model nie wstanie, /healthz
-    i tak odpowiada, a błąd wyjdzie dopiero przy próbie użycia LLM.
+    i tak odpowiada, a błąd wyjdzie dopiero przy próbie użycia LLM. Po starcie modelu
+    uruchamiamy wątek konsumenta `text.summarize` (daemon) — /alive działa nawet gdy
+    RabbitMQ jest niedostępny (wątek sam ponawia połączenie).
     """
     with contextlib.suppress(Exception):
         await llm_server.ensure_started()
+    with contextlib.suppress(Exception):
+        start_worker()
     try:
         yield
     finally:
+        with contextlib.suppress(Exception):
+            stop_worker()
         llm_server.stop()
 
 
@@ -72,6 +78,14 @@ async def healthz() -> HealthResponse:
         managed=settings.LLM_MANAGED,
         modelProcessRunning=llm_server.is_running(),
     )
+
+
+# --- /alive -----------------------------------------------------------------
+
+@app.get("/alive")
+async def alive() -> JSONResponse:
+    """Lekka sonda żywotności (bez sondowania upstreamu) — dla panelu Status NODE-MAIN."""
+    return JSONResponse(status_code=200, content={"status": "alive", "node": "NODE-LLM"})
 
 
 # --- /v1/models -------------------------------------------------------------
@@ -124,60 +138,8 @@ async def chat_completions(req: ChatCompletionsRequest):
 
 
 # --- /summarize -------------------------------------------------------------
-
-def _extract_usage(data: dict[str, Any]) -> tuple[int, int]:
-    """Wyciąga liczbę tokenów wejścia/wyjścia z odpowiedzi OpenAI (jeśli jest)."""
-    usage = data.get("usage") or {}
-    tokens_in = int(usage.get("prompt_tokens", 0) or 0)
-    tokens_out = int(usage.get("completion_tokens", 0) or 0)
-    return tokens_in, tokens_out
-
-
-def _extract_content(data: dict[str, Any]) -> str:
-    """Wyciąga treść wiadomości asystenta z choices[0].message.content."""
-    try:
-        choices = data.get("choices") or []
-        if not choices:
-            return ""
-        message = choices[0].get("message") or {}
-        content = message.get("content")
-        return content if isinstance(content, str) else ""
-    except (AttributeError, IndexError, TypeError):
-        return ""
-
-
-def _parse_structured(content: str) -> tuple[str, list[str], list[str]]:
-    """Best-effort parsowanie JSON {summary, decisions, tasks} z odpowiedzi.
-
-    Gdy model nie zwróci struktury — całość trafia do `summary`, listy puste.
-    """
-    text = content.strip()
-    if not text:
-        return "", [], []
-
-    # Zdejmij ewentualne ogrodzenie ```json ... ```
-    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
-    candidate = fenced.group(1) if fenced else text
-
-    # Spróbuj znaleźć pierwszy obiekt JSON w tekście.
-    if not fenced:
-        brace = re.search(r"\{.*\}", candidate, re.DOTALL)
-        if brace:
-            candidate = brace.group(0)
-
-    try:
-        obj = json.loads(candidate)
-        if isinstance(obj, dict) and "summary" in obj:
-            summary = str(obj.get("summary", "") or "")
-            decisions = [str(x) for x in (obj.get("decisions") or []) if str(x).strip()]
-            tasks = [str(x) for x in (obj.get("tasks") or []) if str(x).strip()]
-            return summary, decisions, tasks
-    except (json.JSONDecodeError, TypeError, ValueError):
-        pass
-
-    # Fallback: brak struktury — zwróć całość jako summary.
-    return text, [], []
-
+# Pomocniki parsowania (extract_content / extract_usage / parse_structured) są
+# współdzielone z konsumentem kolejki — patrz `app/parsing.py`.
 
 @app.post("/summarize", response_model=SummarizeResponse)
 async def summarize(req: SummarizeRequest) -> SummarizeResponse:
@@ -201,9 +163,9 @@ async def summarize(req: SummarizeRequest) -> SummarizeResponse:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Upstream LLM error: {exc}") from exc
 
-    content = _extract_content(data)
-    tokens_in, tokens_out = _extract_usage(data)
-    summary, decisions, tasks = _parse_structured(content)
+    content = extract_content(data)
+    tokens_in, tokens_out = extract_usage(data)
+    summary, decisions, tasks = parse_structured(content)
 
     return SummarizeResponse(
         summary=summary,

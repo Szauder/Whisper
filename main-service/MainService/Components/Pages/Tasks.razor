@@ -3,19 +3,50 @@
 @inject IServiceScopeFactory Scopes
 @inject JobBus Bus
 @inject IJSRuntime JS
+@inject TaskFilterState Filter
 
 <PageTitle>Zadania</PageTitle>
 
 <div class="tasks-toolbar">
+    <div class="statefilter">
+        <button class="ctl ddbtn" title="Filtr stanów" @onclick="() => _filterOpen = !_filterOpen">
+            <span>Stany: <strong>@FilterSummary()</strong></span> @UiIcons.Ic("chev-d")
+        </button>
+        @if (_filterOpen)
+        {
+            <div class="filter-backdrop" @onclick="() => _filterOpen = false"></div>
+            <div class="filter-pop">
+                @foreach (var sf in _stateFilters)
+                {
+                    var on = _sel.Contains(sf.Key);
+                    <button type="button" class="fopt @(on ? "on" : "")" @onclick="() => ToggleState(sf.Key)">
+                        <span class="fcheck">@if (on) { @UiIcons.Ic("check") }</span>
+                        <span class="fopt-label">@sf.Label</span>
+                        <span class="fcount">@CountFor(sf.Key)</span>
+                    </button>
+                }
+            </div>
+        }
+    </div>
     <div class="spacer"></div>
     <button class="ctl" title="Odśwież" @onclick="Reload">@UiIcons.Ic("refresh") <span>Odśwież</span></button>
 </div>
 
+@{
+    var vis = Visible();
+}
 @if (_items.Count == 0)
 {
     <div class="empty">
         <div class="big">@UiIcons.Ic("clock")</div>
-        <p class="mb-0 text-muted">Brak zadań. Dodaj nagranie w zakładce <a href="">Pliki</a>.</p>
+        <p class="mb-0 text-muted">Brak zadań. Dodaj nagranie w zakładce <a href="/">Pliki</a>.</p>
+    </div>
+}
+else if (vis.Count == 0)
+{
+    <div class="empty">
+        <div class="big">@UiIcons.Ic("list")</div>
+        <p class="mb-0 text-muted">Żadne zadanie nie pasuje do wybranych stanów. Zmień filtr powyżej.</p>
     </div>
 }
 else
@@ -23,12 +54,12 @@ else
     <table class="table table-hover align-middle tasks">
         <thead><tr><th>#</th><th>Nazwa</th><th>Folder</th><th>Status</th><th>Uwagi</th><th style="width:3rem"></th></tr></thead>
         <tbody>
-            @foreach (var r in _items)
+            @foreach (var r in vis)
             {
                 <tr class="@(_selected?.Id == r.Id ? "sel" : "")" @onclick="() => Select(r)">
                     <td>@r.Id</td>
                     <td>@r.SourceName</td>
-                    <td><code>@(r.Folder == "/" ? "~" : "~" + r.Folder)</code></td>
+                    <td><code>@FolderLabel(r.Folder)</code></td>
                     <td>@StatusText(r.Job?.Status)</td>
                     <td class="text-muted">@Remarks(r)</td>
                     <td class="text-end">
@@ -47,7 +78,7 @@ else
     <SidePanel OnClose="ClosePanel">
         <dl class="sp-info">
             <dt>Nazwa</dt><dd>@_selected.SourceName</dd>
-            <dt>Folder</dt><dd>@(_selected.Folder == "/" ? "~" : "~" + _selected.Folder)</dd>
+            <dt>Folder</dt><dd>@FolderLabel(_selected.Folder)</dd>
             <dt>Status</dt><dd>@StatusText(_selected.Job?.Status)</dd>
             <dt>Utworzono</dt><dd>@_selected.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
         </dl>
@@ -57,8 +88,6 @@ else
             <dl class="sp-info">
                 <dt>Język</dt>
                 <dd>@(string.IsNullOrWhiteSpace(_selected.Transcript?.Language) ? "-" : _selected.Transcript!.Language)</dd>
-                <dt>Plik transkrypcji</dt>
-                <dd>@TranscriptFile(_selected)</dd>
             </dl>
         </div>
 
@@ -67,19 +96,21 @@ else
             <div class="sp-msg err">@_selected.Job.Error</div>
         }
 
-        @if (_selected.Summary != null)
+        @if (_selected.Transcript != null && !string.IsNullOrWhiteSpace(_selected.Transcript.Path))
         {
+            var baseName = Path.GetFileNameWithoutExtension(_selected.SourceName);
             <div class="sp-section">
-                <h6>Podsumowanie</h6>
-                <pre class="sp-preview">@_selected.Summary.Text</pre>
+                <h6>Transkrypcja</h6>
+                @FileRef(baseName + StorageClient.TranscriptSuffix, _selected.Folder, _selected.Transcript.Path)
             </div>
         }
 
-        @if (_selected.Transcript != null)
+        @if (_selected.Summary != null && !string.IsNullOrWhiteSpace(_selected.Summary.Path))
         {
+            var baseName = Path.GetFileNameWithoutExtension(_selected.SourceName);
             <div class="sp-section">
-                <h6>Transkrypcja</h6>
-                <pre class="sp-preview">@_selected.Transcript.Text</pre>
+                <h6>Podsumowanie</h6>
+                @FileRef(baseName + StorageClient.SummarySuffix, _selected.Folder, _selected.Summary.Path)
             </div>
         }
 
@@ -94,6 +125,33 @@ else
 @code {
     List<Recording> _items = new();
     Recording? _selected;
+    bool _filterOpen;
+
+    // Filtr stanów (wielokrotny wybór, w stylu list wyboru z Proxmox). Grupuje statusy pipeline.
+    static readonly (string Key, string Label, JobStatus[] States)[] _stateFilters =
+    {
+        ("queued", "w kolejce", new[] { JobStatus.Queued }),
+        ("active", "w trakcie", new[] { JobStatus.Transcribing, JobStatus.Transcribed, JobStatus.Summarized }),
+        ("ready",  "gotowe",    new[] { JobStatus.Ready }),
+        ("failed", "błąd",      new[] { JobStatus.Failed }),
+    };
+    // Wybór stanów trzymany w usłudze scoped → zapamiętany między zakładkami (domyślnie: w kolejce + w trakcie).
+    HashSet<string> _sel => Filter.SelectedStates;
+
+    // Referencja do pliku — ten sam styl co lista „Nazwa/Folder" wyżej w panelu (dl.sp-info),
+    // z etykietami co jest nazwą pliku, a co folderem, oraz akcjami: przejście do Plików + pobranie.
+    RenderFragment FileRef(string fileName, string folder, string id) =>@<text>
+        <dl class="sp-info fileref">
+            <dt>Nazwa pliku</dt>
+            <dd class="fr-name">@fileName</dd>
+            <dt>Folder</dt>
+            <dd><code>@FolderLabel(folder)</code></dd>
+        </dl>
+        <div class="fr-actions">
+            <a class="fr-ic" href="@OpenFileUrl(id)">@UiIcons.Ic("external") <span>Pokaż w plikach</span></a>
+            <a class="fr-ic" href="@DownloadUrl(id)" download>@UiIcons.Ic("download") <span>Pobierz plik</span></a>
+        </div>
+    </text>;
 
     protected override async Task OnInitializedAsync()
     {
@@ -116,6 +174,31 @@ else
 
     void OnJobChanged(int id) => InvokeAsync(Reload);
 
+    // ----- filtr stanów -----
+    List<Recording> Visible()
+    {
+        if (_sel.Count == 0) return _items;   // brak zaznaczeń = pokaż wszystko
+        var allowed = _stateFilters.Where(s => _sel.Contains(s.Key))
+            .SelectMany(s => s.States).ToHashSet();
+        return _items.Where(r => r.Job != null && allowed.Contains(r.Job.Status)).ToList();
+    }
+
+    void ToggleState(string key)
+    {
+        if (!_sel.Remove(key)) _sel.Add(key);
+    }
+
+    string FilterSummary() =>
+        _sel.Count == 0 ? "wszystkie"
+        : string.Join(", ", _stateFilters.Where(s => _sel.Contains(s.Key)).Select(s => s.Label));
+
+    int CountFor(string key)
+    {
+        var sf = _stateFilters.First(s => s.Key == key);
+        var set = sf.States.ToHashSet();
+        return _items.Count(r => r.Job != null && set.Contains(r.Job.Status));
+    }
+
     async Task Delete(int id)
     {
         if (!await JS.InvokeAsync<bool>("confirm", $"Usunąć zadanie #{id} z kolejki?")) return;
@@ -128,6 +211,8 @@ else
         await Reload();
     }
 
+    static string FolderLabel(string folder) => folder == "/" ? "~" : "~" + folder;
+
     static string StatusText(JobStatus? s) => s switch
     {
         JobStatus.Queued => "w kolejce",
@@ -139,14 +224,19 @@ else
         _ => "—"
     };
 
-    // Dodatkowe informacje o zadaniu w kolumnie „Uwagi" (np. powód błędu).
-    static string Remarks(Recording r) =>
-        r.Job?.Status == JobStatus.Failed && !string.IsNullOrWhiteSpace(r.Job.Error)
-            ? r.Job.Error!
-            : "—";
+    // Kolumna „Uwagi": błąd → treść błędu; w przeciwnym razie, dla zadań z transkrypcją → wykryty język.
+    static string Remarks(Recording r)
+    {
+        if (r.Job?.Status == JobStatus.Failed && !string.IsNullOrWhiteSpace(r.Job.Error))
+            return r.Job.Error!;
+        if (!string.IsNullOrWhiteSpace(r.Transcript?.Language))
+            return "język: " + r.Transcript!.Language;
+        return "—";
+    }
 
-    static string TranscriptFile(Recording r) =>
-        string.IsNullOrWhiteSpace(r.Transcript?.Path) ? "-" : Path.GetFileName(r.Transcript!.Path);
+    // ----- referencje/pobrania plików artefaktów (po id w Storage) -----
+    static string DownloadUrl(string id) => "/api/storage/download?id=" + Uri.EscapeDataString(id);
+    static string OpenFileUrl(string id) => "/?open_file=" + Uri.EscapeDataString(id);
 
     public void Dispose() => Bus.JobChanged -= OnJobChanged;
 }

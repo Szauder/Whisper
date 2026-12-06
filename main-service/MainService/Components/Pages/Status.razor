@@ -1,0 +1,137 @@
+@page "/status"
+@using Microsoft.Extensions.Options
+@using MainService.Config
+@inject IHttpClientFactory HttpFactory
+@inject IOptions<NodesOptions> Nodes
+@inject IOptions<StorageOptions> Storage
+@inject IOptions<RabbitOptions> Rabbit
+
+<PageTitle>Status</PageTitle>
+
+<div class="status-head">
+    <h5 class="mb-0">Status usług proxy</h5>
+    <button class="ctl" title="Odśwież" @onclick="CheckAll" disabled="@_checking">
+        @UiIcons.Ic("refresh") <span>@(_checking ? "Sprawdzam…" : "Odśwież")</span>
+    </button>
+</div>
+
+<div class="status-grid">
+    @foreach (var p in _probes)
+    {
+        <div class="svc-card @(p.Up == true ? "up" : p.Up == false ? "down" : "unknown")">
+            <div class="svc-ic">@UiIcons.Ic("server")</div>
+            <div class="svc-body">
+                <div class="svc-name">@p.Name</div>
+                <div class="svc-url"><code>@p.Url</code></div>
+                <div class="svc-state">
+                    <span class="dot"></span>
+                    <span class="svc-label">@StateLabel(p)</span>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    enum ProbeKind { Http, Tcp }
+
+    class Probe
+    {
+        public string Name = "";
+        public string Service = "";
+        public string Url = "";
+        public ProbeKind Kind = ProbeKind.Http;
+        public string Host = "";
+        public int Port;
+        public bool? Up;          // null = jeszcze nie sprawdzono
+        public string? Detail;
+    }
+
+    readonly List<Probe> _probes = new();
+    bool _checking;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var n = Nodes.Value;
+        _probes.Add(new Probe { Name = "NODE-AUDIO (proxy-audio)", Service = "transkrypcja", Url = (n.AudioUrl ?? "").Trim() });
+        _probes.Add(new Probe { Name = "NODE-LLM (proxy-text)", Service = "LLM / podsumowania", Url = (n.LlmUrl ?? "").Trim() });
+
+        // Usługa Storage — sonda HTTP /alive (ten sam wzorzec co proxy).
+        _probes.Add(new Probe { Name = "Storage", Service = "magazyn plików", Url = (Storage.Value.BaseUrl ?? "").Trim() });
+
+        // RabbitMQ — sonda TCP (połączenie na Host:Port z krótkim timeoutem).
+        var r = Rabbit.Value;
+        _probes.Add(new Probe
+        {
+            Name = "RabbitMQ", Service = "kolejki zadań",
+            Kind = ProbeKind.Tcp, Host = r.Host, Port = r.Port,
+            Url = $"{r.Host}:{r.Port}"
+        });
+
+        await CheckAll();
+    }
+
+    async Task CheckAll()
+    {
+        _checking = true;
+        StateHasChanged();
+        // Sondy równolegle — jedna wolna usługa nie blokuje drugiej.
+        await Task.WhenAll(_probes.Select(Probe1));
+        _checking = false;
+    }
+
+    async Task Probe1(Probe p)
+    {
+        if (p.Kind == ProbeKind.Tcp) { await ProbeTcp(p); return; }
+
+        if (string.IsNullOrWhiteSpace(p.Url))
+        {
+            p.Up = false;
+            p.Detail = "brak adresu w konfiguracji";
+            return;
+        }
+        try
+        {
+            using var http = HttpFactory.CreateClient();
+            http.Timeout = TimeSpan.FromSeconds(2);
+            var resp = await http.GetAsync(p.Url.TrimEnd('/') + "/alive");
+            p.Up = resp.IsSuccessStatusCode;
+            p.Detail = resp.IsSuccessStatusCode ? null : $"HTTP {(int)resp.StatusCode}";
+        }
+        catch (Exception ex)
+        {
+            p.Up = false;
+            p.Detail = ex is TaskCanceledException ? "brak odpowiedzi (timeout)" : "nie można połączyć";
+        }
+    }
+
+    // Sonda TCP dla RabbitMQ: połączenie na Host:Port z krótkim (2 s) timeoutem.
+    async Task ProbeTcp(Probe p)
+    {
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await client.ConnectAsync(p.Host, p.Port, cts.Token);
+            p.Up = client.Connected;
+            p.Detail = client.Connected ? null : "nie można połączyć";
+        }
+        catch (OperationCanceledException)
+        {
+            p.Up = false;
+            p.Detail = "brak odpowiedzi (timeout)";
+        }
+        catch
+        {
+            p.Up = false;
+            p.Detail = "nie można połączyć";
+        }
+    }
+
+    static string StateLabel(Probe p) => p.Up switch
+    {
+        true => "podłączona",
+        false => "niepodłączona" + (string.IsNullOrEmpty(p.Detail) ? "" : $" — {p.Detail}"),
+        _ => "sprawdzam…"
+    };
+}

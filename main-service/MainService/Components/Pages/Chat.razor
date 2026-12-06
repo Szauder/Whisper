@@ -1,9 +1,136 @@
 @page "/czat"
+@inject ChatService ChatSvc
+@inject StorageClient Storage
 
 <PageTitle>Czat</PageTitle>
-<h1>Czat</h1>
 
-<div class="card p-4 mt-3 text-center text-muted">
-    <div style="font-size:2rem">💬</div>
-    <p class="mb-0">Funkcje czatu są tymczasowo wyłączone.</p>
+<div class="chat-wrap">
+    <div class="chat-head">
+        <h5 class="mb-0">Czat o nagraniach</h5>
+        <div class="chat-tools">
+            <label class="chat-folder">
+                <span>Folder:</span>
+                <select class="ctl" @bind="_folder" disabled="@_busy">
+                    <option value="">wszystkie</option>
+                    @foreach (var f in _folders)
+                    {
+                        <option value="@f">@f</option>
+                    }
+                </select>
+            </label>
+            @if (_messages.Count > 0)
+            {
+                <button class="ctl" title="Wyczyść rozmowę" @onclick="Clear" disabled="@_busy">
+                    @UiIcons.Ic("trash") <span>Wyczyść</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="chat-log">
+        @if (_messages.Count == 0)
+        {
+            <div class="chat-empty">
+                @UiIcons.Ic("chat")
+                <p class="chat-empty-title">Zadaj pytanie o zebrane nagrania</p>
+                <p class="chat-hint">Asystent przeszukuje transkrypcje i podsumowania (RAG) oraz korzysta z narzędzi po stronie serwera.</p>
+            </div>
+        }
+        @foreach (var m in _messages)
+        {
+            <div class="msg @(m.Role == "user" ? "msg-user" : "msg-bot")">
+                <div class="msg-body">@m.Text</div>
+                @if (m.Sources is { Count: > 0 })
+                {
+                    <div class="msg-sources">
+                        @foreach (var s in m.Sources!)
+                        {
+                            <span class="src-chip" title="@s.Snippet">#@s.RecordingId · @s.SourceName</span>
+                        }
+                    </div>
+                }
+                @if (m.Tools is { Count: > 0 })
+                {
+                    <details class="msg-tools">
+                        <summary>@m.Tools!.Count · użyte narzędzia</summary>
+                        @foreach (var t in m.Tools!)
+                        {
+                            <div class="tool-row">
+                                <code>@t.Name</code>
+                                <span class="tool-args">@t.Arguments</span>
+                            </div>
+                        }
+                    </details>
+                }
+            </div>
+        }
+        @if (_busy)
+        {
+            <div class="msg msg-bot">
+                <div class="msg-body typing">Asystent myśli…</div>
+            </div>
+        }
+    </div>
+
+    <div class="chat-input">
+        <input type="text" class="chat-text" @bind="_input" @bind:event="oninput"
+               @onkeydown="OnKey" placeholder="Napisz pytanie i naciśnij Enter…" disabled="@_busy" />
+        <button class="chat-send" title="Wyślij" @onclick="Send"
+                disabled="@(_busy || string.IsNullOrWhiteSpace(_input))">
+            @UiIcons.Ic("send")
+        </button>
+    </div>
 </div>
+
+@code {
+    // Jedna pozycja widoczna w oknie rozmowy. Każde pytanie jest odpowiadane niezależnie
+    // (backend ChatService nie przechowuje historii — to czat typu pytanie–odpowiedź z RAG).
+    record Msg(string Role, string Text, List<ChatSource>? Sources = null, List<ChatToolCall>? Tools = null);
+
+    readonly List<Msg> _messages = new();
+    List<string> _folders = new();
+    string _input = "";
+    string _folder = "";
+    bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Lista folderów do opcjonalnego filtra (pomijamy korzeń „/").
+        try { _folders = (await Storage.ListFoldersAsync(default)).Select(f => f.Path).Where(p => p != "/").ToList(); }
+        catch { _folders = new(); }
+    }
+
+    async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+            await Send();
+    }
+
+    async Task Send()
+    {
+        var q = (_input ?? "").Trim();
+        if (string.IsNullOrEmpty(q) || _busy) return;
+
+        _messages.Add(new Msg("user", q));
+        _input = "";
+        _busy = true;
+        StateHasChanged();
+
+        try
+        {
+            var r = await ChatSvc.AskAsync(q, string.IsNullOrEmpty(_folder) ? null : _folder, CancellationToken.None);
+            _messages.Add(new Msg("bot", string.IsNullOrWhiteSpace(r.Answer) ? "(brak odpowiedzi)" : r.Answer, r.Sources, r.ToolCalls));
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new Msg("bot", "Błąd: " + ex.Message));
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    void Clear() => _messages.Clear();
+}

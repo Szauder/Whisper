@@ -1,0 +1,69 @@
+::deep svg.i {
+    width: 1.05em;
+    height: 1.05em;
+    flex: 0 0 auto;
+    vertical-align: -0.15em;
+}
+
+.status-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-bottom: 1rem;
+}
+
+.ctl {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    border-radius: 8px;
+    padding: .3rem .7rem;
+    font-size: .88rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.ctl:hover { background: var(--surface-3); }
+.ctl:disabled { opacity: .6; cursor: default; }
+
+.status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: .9rem;
+}
+
+.svc-card {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-left: 4px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 1rem;
+}
+.svc-card.up { border-left-color: #2ecc71; }
+.svc-card.down { border-left-color: #ff5a6a; }
+.svc-card.unknown { border-left-color: var(--text-muted); }
+
+.svc-ic { color: var(--text-muted); display: inline-flex; margin-top: .1rem; }
+.svc-ic ::deep svg.i { width: 1.5rem; height: 1.5rem; }
+
+.svc-body { flex: 1 1 auto; min-width: 0; }
+.svc-name { font-weight: 600; color: var(--text); }
+.svc-url { font-size: .78rem; color: var(--text-muted); margin: .15rem 0 .5rem; word-break: break-all; }
+
+.svc-state { display: inline-flex; align-items: center; gap: .45rem; font-size: .88rem; }
+.dot {
+    width: .7rem; height: .7rem;
+    border-radius: 50%;
+    background: var(--text-muted);
+    flex: 0 0 auto;
+}
+.svc-card.up .dot { background: #2ecc71; box-shadow: 0 0 0 3px color-mix(in srgb, #2ecc71 25%, transparent); }
+.svc-card.down .dot { background: #ff5a6a; box-shadow: 0 0 0 3px color-mix(in srgb, #ff5a6a 25%, transparent); }
+.svc-card.up .svc-label { color: #2ecc71; }
+.svc-card.down .svc-label { color: #ff5a6a; }

@@ -1,7 +1,6 @@
 @page "/"
 @implements IDisposable
-@inject TranscriptStore Store
-@inject AudioIngestService Ingest
+@inject StorageClient Storage
 @inject RecordingService Recs
 @inject JobBus Bus
 @inject IJSRuntime JS
@@ -46,7 +45,19 @@
     </div>
 </div>
 
-@if (_busy) { <div class="small mb-2"><span class="spinner-border spinner-border-sm"></span> Wgrywanie…</div> }
+@if (_uploading)
+{
+    <div class="upload-progress mb-3">
+        <div class="up-label">
+            <span class="up-name">@UiIcons.Ic("upload") Wgrywanie: <strong>@_upName</strong></span>
+            @if (_upCount > 1) { <span class="up-count">plik @_upIndex z @_upCount</span> }
+        </div>
+        <div class="progress">
+            <div class="progress-bar" role="progressbar" style="width:@_upPercent%"
+                 aria-valuenow="@_upPercent" aria-valuemin="0" aria-valuemax="100">@_upPercent%</div>
+        </div>
+    </div>
+}
 @if (_log.Count > 0)
 {
     <ul class="list-group mb-3">
@@ -60,6 +71,25 @@
 @* ============================================================ *@
 @{
     var filesByFolder = FilesByFolder();
+
+    // Wiersz pliku w drzewie (child=true → artefakt pochodny, wcięty pod plikiem głównym).
+    RenderFragment<(StorageFile f, bool child)> fileRow = x =>@<text>
+        <div class="tnode file @(x.child ? "child" : "") @(IsSelected(x.f) ? "sel" : "")" @onclick="() => Select(x.f)">
+            <span class="twisty leaf"></span>
+            <span class="ic">@UiIcons.Category(x.f.Category)</span>
+            <span class="nm">@x.f.Name</span>
+            <span class="meta">@Human(x.f.Size)</span>
+            <button class="dots" @onclick='@(() => ToggleMenu("x:" + x.f.RelPath))' @onclick:stopPropagation="true">@UiIcons.Ic("dots")</button>
+            @if (_menu == "x:" + x.f.RelPath)
+            {
+                <div class="menu right" @onclick:stopPropagation="true">
+                    <a class="mi" href="@DownloadFileUrl(x.f)" download>@UiIcons.Ic("download") <span>Pobierz</span></a>
+                    <button class="danger" @onclick="() => DeleteFile(x.f)">Usuń</button>
+                </div>
+            }
+        </div>
+    </text>;
+
     RenderFragment<FolderNode> node = null!;
     node = n =>@<text>
             <div class="tnode">
@@ -82,6 +112,7 @@
                         <label class="up">Dodaj plik
                             <InputFile OnChange="@(e => OnFiles(e, n.Path))" multiple hidden accept="@AcceptAttr()" />
                         </label>
+                        <a class="mi" href="@DownloadFolderUrl(n.Path)" download>@UiIcons.Ic("download") <span>Pobierz (.zip)</span></a>
                         @if (n.Path != "/")
                         {
                             <button class="danger" @onclick="() => DeleteFolder(n.Path)">Usuń folder</button>
@@ -95,7 +126,7 @@
                 <div class="newfolder">
                     <input class="form-control form-control-sm" placeholder="nazwa folderu"
                            @bind="_newFolderName" @bind:event="oninput"
-                           @onkeydown='@(e => { if (e.Key == "Enter") CreateFolder(); })' />
+                           @onkeydown='@(e => { if (e.Key == "Enter") _ = CreateFolder(); })' />
                     <button class="btn btn-sm btn-primary" @onclick="CreateFolder">OK</button>
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => _newFolderParent = null">✕</button>
                 </div>
@@ -103,26 +134,26 @@
 
             @if (IsOpen(n.Path))
             {
+                var inFolder = Dir(filesByFolder, n.Path);
                 <div class="children">
                     @foreach (var c in n.Children.OrderBy(x => x.Name))
                     {
                         @node(c)
                     }
-                    @foreach (var f in Dir(filesByFolder, n.Path).OrderByDescending(x => x.Modified))
+                    @foreach (var f in MainFiles(inFolder))
                     {
-                        <div class="tnode file @(IsSelected(f) ? "sel" : "")" @onclick="() => Select(f)">
-                            <span class="twisty leaf"></span>
-                            <span class="ic">@UiIcons.Category(f.Category)</span>
-                            <span class="nm">@f.Name</span>
-                            <span class="meta">@Human(f.Size)</span>
-                            <button class="dots" @onclick='@(() => ToggleMenu("x:" + f.RelPath))' @onclick:stopPropagation="true">@UiIcons.Ic("dots")</button>
-                            @if (_menu == "x:" + f.RelPath)
-                            {
-                                <div class="menu right" @onclick:stopPropagation="true">
-                                    <button class="danger" @onclick="() => DeleteFile(f)">Usuń</button>
-                                </div>
-                            }
-                        </div>
+                        @fileRow((f, false))
+                        var kids = DerivedOf(f, inFolder);
+                        if (kids.Count > 0)
+                        {
+                            <div class="children filekids">
+                                @foreach (var k in kids) { @fileRow((k, true)) }
+                            </div>
+                        }
+                    }
+                    @foreach (var f in OrphanDerived(inFolder))
+                    {
+                        @fileRow((f, false))
                     }
                 </div>
             }
@@ -132,7 +163,7 @@
 @if (_view == "tree")
 {
     <div class="tree card">
-        @node(BuildTree(Store.ListFolders()))
+        @node(BuildTree(_folderPaths))
     </div>
 }
 
@@ -156,7 +187,7 @@
         <div class="newfolder mb-2">
             <input class="form-control form-control-sm" placeholder="nazwa folderu" style="max-width:16rem"
                    @bind="_newFolderName" @bind:event="oninput"
-                   @onkeydown='@(e => { if (e.Key == "Enter") CreateFolder(); })' />
+                   @onkeydown='@(e => { if (e.Key == "Enter") _ = CreateFolder(); })' />
             <button class="btn btn-sm btn-primary" @onclick="CreateFolder">OK</button>
             <button class="btn btn-sm btn-outline-secondary" @onclick="() => _newFolderParent = null">✕</button>
         </div>
@@ -192,6 +223,7 @@
                             {
                                 <div class="menu right">
                                     <button @onclick="() => Enter(d.Path)">Otwórz</button>
+                                    <a class="mi" href="@DownloadFolderUrl(d.Path)" download>@UiIcons.Ic("download") <span>Pobierz (.zip)</span></a>
                                     <button class="danger" @onclick="() => DeleteFolder(d.Path)">Usuń</button>
                                 </div>
                             }
@@ -211,6 +243,7 @@
                             @if (_menu == "x:" + f.RelPath)
                             {
                                 <div class="menu right" @onclick:stopPropagation="true">
+                                    <a class="mi" href="@DownloadFileUrl(f)" download>@UiIcons.Ic("download") <span>Pobierz</span></a>
                                     <button class="danger" @onclick="() => DeleteFile(f)">Usuń</button>
                                 </div>
                             }
@@ -238,27 +271,33 @@
         </dl>
 
         <div class="sp-section">
-            <h6>Zdefiniowane zadania</h6>
-            <div class="sp-addmenu">
-                <button disabled="@(_selected.Category != "audio" || hasTranscription || _queuing)"
-                        @onclick="() => AddTranscription(_selected)">
-                    @UiIcons.Ic("play") <span>Transkrypcja</span>
-                </button>
-            </div>
-            @if (_selected.Category != "audio")
-            {
-                <p class="sp-hint">Dostępne tylko dla plików audio.</p>
-            }
-            else if (hasTranscription)
-            {
-                <p class="sp-hint">Transkrypcja została już dodana do kolejki.</p>
-            }
-
-            @if (_queueMsg != null)
-            {
-                <div class="sp-msg @(_queueOk ? "ok" : "err")">@_queueMsg</div>
-            }
+            <h6>Plik</h6>
+            <a class="sp-fileref" href="@DownloadFileUrl(_selected)" download>
+                @UiIcons.Ic("download") <span>Pobierz plik</span>
+            </a>
         </div>
+
+        @* Zadanie transkrypcji TYLKO dla plików audio — dla innych typów nie pokazujemy przycisku. *@
+        @if (_selected.Category == "audio")
+        {
+            <div class="sp-section">
+                <h6>Zdefiniowane zadania</h6>
+                <div class="sp-addmenu">
+                    <button disabled="@(hasTranscription || _queuing)"
+                            @onclick="() => AddTranscription(_selected)">
+                        @UiIcons.Ic("play") <span>Transkrypcja</span>
+                    </button>
+                </div>
+                @if (hasTranscription)
+                {
+                    <p class="sp-hint">Transkrypcja została już dodana do kolejki.</p>
+                }
+                @if (_queueMsg != null)
+                {
+                    <div class="sp-msg @(_queueOk ? "ok" : "err")">@_queueMsg</div>
+                }
+            </div>
+        }
 
         <div class="sp-section">
             <h6>Zakolejkowane zadania</h6>
@@ -285,21 +324,40 @@
     </SidePanel>
 }
 
+@* ===== Powiadomienie (prawy dolny róg) — np. gdy open_file wskazuje nieistniejący plik ===== *@
+@if (_toast != null)
+{
+    <div class="toast-note" role="alert">
+        <span class="tn-ic">@UiIcons.Ic("alert")</span>
+        <span class="tn-text">@_toast</span>
+        <button class="tn-x" title="Zamknij" @onclick="() => _toast = null">@UiIcons.Ic("close")</button>
+    </div>
+}
+
 @code {
+    [SupplyParameterFromQuery(Name = "open_file")] public string? OpenFile { get; set; }
+
     string _view = "tree";         // "tree" (A) albo "list" (B)
     string _current = "/";         // tryb B: aktualnie otwarty folder
     string _filter = "all";
     string? _menu;                 // "f:/path" (folder) lub "x:rel" (plik)
     string? _newFolderParent;
     string _newFolderName = "";
-    bool _busy;
+    bool _uploading;               // trwa synchroniczne wgrywanie (pasek postępu)
+    string? _upName;               // nazwa aktualnie przesyłanego pliku
+    int _upPercent;                // postęp przesyłania bieżącego pliku (0..100)
+    int _upIndex, _upCount;        // plik X z Y
     List<StorageFile> _files = new();
     List<Recording> _recordings = new();
+    List<string> _folderPaths = new() { "/" };            // ścieżki folderów (drzewo/lista)
+    readonly Dictionary<string, string> _folderIds = new(); // ścieżka → id w Storage
     readonly HashSet<string> _expanded = new() { "/" };
     StorageFile? _selected;        // plik wybrany → panel boczny
     bool _queuing;
     string? _queueMsg;
     bool _queueOk;
+    string? _toast;                // powiadomienie w rogu
+    string? _openedFor;            // ostatnio obsłużona wartość open_file (anty-powtórka)
 
     record LogItem(bool Ok, string Text);
     readonly List<LogItem> _log = new();
@@ -322,15 +380,106 @@
         await ReloadAsync();
     }
 
+    // Obsługa parametru URL ?open_file=~/folder/plik — otwiera drzewo na pliku i jego panel boczny.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(OpenFile) && OpenFile != _openedFor)
+        {
+            _openedFor = OpenFile;
+            await OpenFromQuery(OpenFile!);
+        }
+    }
+
+    async Task OpenFromQuery(string raw)
+    {
+        await ReloadAsync();                               // świeża lista plików
+        // Parametr open_file przenosi teraz id pliku w Storage.
+        var file = _files.FirstOrDefault(f => string.Equals(f.Id, raw, StringComparison.OrdinalIgnoreCase));
+        if (file == null)
+        {
+            ShowToast($"Nie można wyświetlić pliku „{raw}” — nie istnieje.");
+            return;
+        }
+        _view = "tree";
+        ExpandAncestors(file.Folder);
+        _menu = null;
+        _selected = file;
+        _queueMsg = null;
+        StateHasChanged();
+    }
+
+    void ExpandAncestors(string folder)
+    {
+        _expanded.Add("/");
+        if (string.IsNullOrEmpty(folder) || folder == "/") return;
+        var cur = "";
+        foreach (var p in folder.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            cur += "/" + p;
+            _expanded.Add(cur);
+        }
+    }
+
+    void ShowToast(string msg)
+    {
+        _toast = msg;
+        _ = DismissToastLater();
+    }
+
+    async Task DismissToastLater()
+    {
+        await Task.Delay(7000);
+        _toast = null;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // ----- pobieranie (adresy endpointów storage, po id) -----
+    static string DownloadFileUrl(StorageFile f) =>
+        "/api/storage/download?id=" + Uri.EscapeDataString(f.Id);
+    string DownloadFolderUrl(string folder) =>
+        "/api/storage/download-folder?id=" + Uri.EscapeDataString(FolderId(folder));
+
+    // Id folderu w Storage po jego ścieżce (korzeń = "root").
+    string FolderId(string path) =>
+        path == "/" ? "root" : (_folderIds.TryGetValue(path, out var id) ? id : "root");
+
+    // ----- grupowanie artefaktów pochodnych pod plikiem głównym (tryb drzewa) -----
+    static List<StorageFile> MainFiles(List<StorageFile> inFolder) =>
+        inFolder.Where(f => !StorageClient.IsDerived(f.Name))
+                .OrderByDescending(x => x.Modified).ToList();
+
+    static List<StorageFile> DerivedOf(StorageFile main, List<StorageFile> inFolder)
+    {
+        var stem = Path.GetFileNameWithoutExtension(main.Name);
+        return inFolder.Where(f => StorageClient.IsDerived(f.Name)
+                && string.Equals(StorageClient.ParentStem(f.Name), stem, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f.Name).ToList();
+    }
+
+    static List<StorageFile> OrphanDerived(List<StorageFile> inFolder)
+    {
+        var stems = inFolder.Where(f => !StorageClient.IsDerived(f.Name))
+            .Select(f => Path.GetFileNameWithoutExtension(f.Name))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return inFolder.Where(f => StorageClient.IsDerived(f.Name)
+                && !stems.Contains(StorageClient.ParentStem(f.Name) ?? ""))
+            .OrderBy(f => f.Name).ToList();
+    }
+
     void Reload() => _ = ReloadAsync();
 
     async Task ReloadAsync()
     {
-        _files = Store.ListFiles();
-        var folders = Store.ListFolders();
-        if (!folders.Contains(_current)) _current = "/";
+        _files = await Storage.ListFilesAsync();
+        var folders = await Storage.ListFoldersAsync();
+        _folderIds.Clear();
+        _folderIds["/"] = "root";
+        foreach (var f in folders) _folderIds[f.Path] = f.Id;
+        _folderPaths = folders.Select(f => f.Path).ToList();
+        if (!_folderPaths.Contains("/")) _folderPaths.Insert(0, "/");
+        if (!_folderPaths.Contains(_current)) _current = "/";
         _recordings = await Recs.ListAsync(default);
-        if (_selected != null && !_files.Any(f => f.RelPath == _selected.RelPath)) ClosePanel();
+        if (_selected != null && !_files.Any(f => f.Id == _selected.Id)) ClosePanel();
         StateHasChanged();
     }
 
@@ -339,7 +488,7 @@
     void SetView(string v) { _view = v; _menu = null; _newFolderParent = null; }
 
     // ----- panel boczny -----
-    bool IsSelected(StorageFile f) => _selected?.RelPath == f.RelPath;
+    bool IsSelected(StorageFile f) => _selected?.Id == f.Id;
     void Select(StorageFile f)
     {
         _menu = null;
@@ -348,14 +497,9 @@
     }
     void ClosePanel() { _selected = null; _queueMsg = null; }
 
-    static bool SamePath(string a, string b) =>
-        !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) &&
-        string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'),
-                      Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
-
     List<Recording> TasksFor(StorageFile f) =>
         _recordings
-            .Where(r => (r.Folder == f.Folder && r.SourceName == f.Name) || SamePath(r.StoredPath, f.FullPath))
+            .Where(r => (r.Folder == f.Folder && r.SourceName == f.Name) || r.StoredPath == f.Id)
             .OrderByDescending(r => r.Id)
             .ToList();
 
@@ -364,10 +508,9 @@
         _queuing = true; _queueMsg = null;
         try
         {
-            // Plik jest już w storage — tylko kolejkujemy zadanie (bez kopiowania ciężkiego pliku),
-            // od razu odświeżamy UI, a transkrypcją zajmie się proces w tle (PipelineWorker).
-            var size = new FileInfo(f.FullPath).Length;
-            var rec = await Recs.RegisterStoredAsync(f.Name, f.Folder, f.FullPath, size, default);
+            // Plik jest już w Storage — tylko kolejkujemy zadanie (po id, bez przesyłania zawartości),
+            // od razu odświeżamy UI, a wynik transkrypcji odbierze ResultConsumer z kolejki jobs.results.
+            var rec = await Recs.RegisterStoredAsync(f.Name, f.Folder, f.Id, f.Size, default);
             _queueOk = true;
             _queueMsg = $"Dodano zadanie #{rec.Id} do kolejki.";
         }
@@ -429,7 +572,7 @@
     {
         var prefix = folder == "/" ? "/" : folder + "/";
         var set = new List<FolderNode>();
-        foreach (var f in Store.ListFolders().Where(f => f != "/"))
+        foreach (var f in _folderPaths.Where(f => f != "/"))
         {
             if (!f.StartsWith(prefix)) continue;
             var rest = f.Substring(prefix.Length);
@@ -475,23 +618,25 @@
         _expanded.Add(parent);
     }
 
-    void CreateFolder()
+    async Task CreateFolder()
     {
         var name = _newFolderName.Trim().Trim('/');
         if (string.IsNullOrWhiteSpace(name) || _newFolderParent == null) { _newFolderParent = null; return; }
+        var parentId = FolderId(_newFolderParent);
         var path = _newFolderParent == "/" ? "/" + name : _newFolderParent + "/" + name;
-        Store.EnsureFolder(path);
+        try { await Storage.CreateFolderAsync(parentId, name); }
+        catch (Exception ex) { _log.Add(new LogItem(false, $"Nie udało się utworzyć folderu: {ex.Message}")); }
         _newFolderParent = null;
         _newFolderName = "";
         if (_view == "list") _current = path;
-        Reload();
+        await ReloadAsync();
     }
 
     async Task DeleteFolder(string path)
     {
         _menu = null;
         if (!await JS.InvokeAsync<bool>("confirm", $"Usunąć folder {path} wraz z zawartością?")) return;
-        Store.DeleteFolder(path);
+        await Storage.DeleteAsync(FolderId(path));
         if (_current == path || _current.StartsWith(path + "/")) _current = "/";
         await ReloadAsync();
     }
@@ -500,8 +645,8 @@
     {
         _menu = null;
         if (!await JS.InvokeAsync<bool>("confirm", $"Usunąć plik {f.Name}?")) return;
-        Store.DeleteFile(f.RelPath);
-        if (_selected?.RelPath == f.RelPath) ClosePanel();
+        await Storage.DeleteAsync(f.Id);
+        if (_selected?.Id == f.Id) ClosePanel();
         await ReloadAsync();
     }
 
@@ -511,7 +656,9 @@
         return ext == null || ext.Length == 0 ? "" : string.Join(",", ext);
     }
 
-    // ----- wgrywanie (odporne na anulowanie okna wyboru pliku) -----
+    // ----- wgrywanie (synchroniczne, z paskiem postępu; BEZ kolejkowania transkrypcji) -----
+    // Plik trafia wprost do trwałego storage i od razu jest widoczny na liście. Transkrypcję
+    // uruchamia użytkownik osobno (panel boczny → „Zdefiniowane zadania → Transkrypcja").
     async Task OnFiles(InputFileChangeEventArgs e, string folder)
     {
         IReadOnlyList<IBrowserFile> files;
@@ -520,18 +667,36 @@
         if (files.Count == 0) return;
 
         _menu = null;
-        _busy = true; _log.Clear();
+        _log.Clear();
+        _uploading = true; _upCount = files.Count; _upIndex = 0;
         try
         {
             long max = (long)AppOpts.Value.MaxFileMb * 1024 * 1024;
+            var allowed = AppOpts.Value.AllowedExtensions;
+            var folderId = FolderId(folder);
             foreach (var file in files)
             {
+                _upIndex++; _upName = file.Name; _upPercent = 0;
+                StateHasChanged();
                 try
                 {
+                    var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+                    if (allowed is { Length: > 0 } && !allowed.Contains(ext))
+                        throw new InvalidOperationException($"Niedozwolone rozszerzenie: {ext}");
+
+                    long totalBytes = file.Size;
+                    int lastPct = -1;
+                    void Report(long sent)
+                    {
+                        int pct = totalBytes > 0 ? (int)(sent * 100 / totalBytes) : 100;
+                        if (pct != lastPct) { lastPct = pct; _upPercent = pct; _ = InvokeAsync(StateHasChanged); }
+                    }
                     await using var s = file.OpenReadStream(maxAllowedSize: max);
-                    var ing = await Ingest.SaveAsync(s, file.Name, default);
-                    var rec = await Recs.RegisterAsync(ing, folder, "local", default);
-                    _log.Add(new LogItem(true, $"✅ {file.Name} → zadanie #{rec.Id} (w kolejce)"));
+                    await using var ps = new ProgressStream(s, Report);
+                    // Zawartość pliku trafia bezpośrednio do usługi Storage (po id folderu).
+                    var up = await Storage.UploadFileAsync(folderId, file.Name, ps, default);
+                    _upPercent = 100; StateHasChanged();
+                    _log.Add(new LogItem(true, $"✅ {file.Name} wgrany ({Human(up.Size)})"));
                 }
                 catch (Exception ex)
                 {
@@ -546,8 +711,8 @@
         }
         finally
         {
-            _busy = false;
-            await ReloadAsync();
+            _uploading = false; _upName = null;
+            await ReloadAsync();                // odśwież UI — plik widoczny na liście
         }
     }
 
@@ -572,4 +737,39 @@
         b >= 1 << 10 ? $"{b / (double)(1 << 10):0.0} KB" : $"{b} B";
 
     public void Dispose() => Bus.JobChanged -= OnJobChanged;
+
+    // Strumień opakowujący — raportuje sumę przeczytanych bajtów (źródło paska postępu wgrywania).
+    sealed class ProgressStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly Action<long> _cb;
+        private long _total;
+        public ProgressStream(Stream inner, Action<long> cb) { _inner = inner; _cb = cb; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n = _inner.Read(buffer, offset, count);
+            if (n > 0) { _total += n; _cb(_total); }
+            return n;
+        }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            int n = await _inner.ReadAsync(buffer, ct);
+            if (n > 0) { _total += n; _cb(_total); }
+            return n;
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
+            ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _inner.CanSeek ? _inner.Length : _total;
+        public override long Position { get => _total; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) _inner.Dispose(); base.Dispose(disposing); }
+    }
 }

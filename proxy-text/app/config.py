@@ -30,13 +30,15 @@ class Settings(BaseSettings):
     # potomny i przekazuje do niego ruch. Proces modelu ginie razem z proxy (patrz
     # process_guard). Gdy wyłączone lub brak binarki/modelu — proxy jest zwykłym
     # forwarderem do LLM_UPSTREAM_URL.
+    # Ścieżki domyślnie względem katalogu usługi (CWD przy starcie): modele leżą
+    # w ../../modele (obok folderu projekty). Konkretną maszynę nadpisz w .env.
     LLM_MANAGED: bool = True
     LLM_SERVER_EXE: str = (
-        "C:/Users/Dawid/Desktop/llm/modele/"
+        "../../modele/"
         "qwen2.5-3b-instruct-q4_k_m_llama.cpp-b12950/bin/llama-server.exe"
     )
     LLM_SERVER_MODEL: str = (
-        "C:/Users/Dawid/Desktop/llm/modele/"
+        "../../modele/"
         "qwen2.5-3b-instruct-q4_k_m_llama.cpp-b12950/models/qwen2.5-3b-instruct-q4_k_m.gguf"
     )
     LLM_SERVER_HOST: str = "127.0.0.1"
@@ -53,6 +55,19 @@ class Settings(BaseSettings):
 
     # Limit długości wejścia (wymuszany TYLKO w trybie hardened)
     MAX_INPUT_CHARS: int = 200_000
+
+    # --- Usługa Storage (jedyny zapisujący pliki na współdzielonym folderze) ---
+    STORAGE_BASE_URL: str = "http://localhost:5080"
+
+    # --- RabbitMQ (kontrakt: localhost/5672/guest/guest, vhost "/") ---
+    RABBIT_HOST: str = "localhost"
+    RABBIT_PORT: int = 5672
+    RABBIT_USER: str = "guest"
+    RABBIT_PASSWORD: str = "guest"
+
+    # Kolejki (durable). proxy-text konsumuje SUMMARIZE_QUEUE, publikuje RESULTS_QUEUE.
+    SUMMARIZE_QUEUE: str = "text.summarize"
+    RESULTS_QUEUE: str = "jobs.results"
 
     model_config = SettingsConfigDict(
         env_file=".env",
