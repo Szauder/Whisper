@@ -36,6 +36,8 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddSingleton<JobBus>();
 builder.Services.AddSingleton<SearchIndex>();
 builder.Services.AddSingleton<PowerShellRunner>();
+// Historia czatu trzymana w RAM — przeżywa nawigację/reconnect, ginie z procesem.
+builder.Services.AddSingleton<ConversationStore>();
 
 // --- Storage (jedyny magazyn plików) — typowany HttpClient ---
 builder.Services.AddHttpClient<StorageClient>(c =>

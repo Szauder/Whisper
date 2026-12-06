@@ -15,10 +15,12 @@
 .chat-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: .75rem;
     flex: 0 0 auto;
+    min-height: 1.75rem;
 }
+.chat-head:empty { display: none; }
 
 .chat-tools {
     display: inline-flex;
@@ -107,6 +109,17 @@
     padding: .1rem .5rem;
     cursor: default;
 }
+
+.msg-time {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    margin-top: .4rem;
+    font-size: .72rem;
+    color: var(--text-muted);
+    opacity: .85;
+}
+.msg-time ::deep svg.i { width: .9em; height: .9em; }
 
 .msg-tools {
     margin-top: .5rem;

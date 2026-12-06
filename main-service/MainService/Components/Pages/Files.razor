@@ -8,11 +8,21 @@
 
 <PageTitle>Pliki</PageTitle>
 
+@if (_storageDown)
+{
+    <ServiceUnavailable Title="Usługa plików jest niedostępna"
+                        Icon="server"
+                        Message="Lista plików pochodzi z usługi Storage, która teraz nie odpowiada. Uruchom tę usługę, a następnie spróbuj ponownie."
+                        OnRetry="Reload" />
+}
+
 @if (_menu != null)
 {
     <div class="menu-backdrop" @onclick="() => _menu = null"></div>
 }
 
+@if (!_storageDown)
+{
 <!-- ===== Pasek narzędzi: po lewej sterowanie, po prawej filtry (jedna linia) ===== -->
 <div class="toolbar">
     <div class="controls">
@@ -65,6 +75,7 @@
         { <li class="list-group-item py-1 @(l.Ok ? "" : "list-group-item-danger")">@l.Text</li> }
     </ul>
 }
+} @* koniec @if (!_storageDown) — pasek narzędzi / postęp / log *@
 
 @* ============================================================ *@
 @* TRYB A — DRZEWO (cała struktura w jednym rozwijanym drzewie) *@
@@ -160,7 +171,7 @@
         </text>;
 }
 
-@if (_view == "tree")
+@if (!_storageDown && _view == "tree")
 {
     <div class="tree card">
         @node(BuildTree(_folderPaths))
@@ -170,7 +181,7 @@
 @* ============================================================ *@
 @* TRYB B — LISTA (zawartość tylko jednego folderu, jak OneDrive) *@
 @* ============================================================ *@
-@if (_view == "list")
+@if (!_storageDown && _view == "list")
 {
     <div class="list-head">
         <div class="crumbs">
@@ -256,7 +267,7 @@
 }
 
 @* ===== Panel boczny (prawa krawędź): informacje o pliku + zakolejkowane zadania ===== *@
-@if (_selected != null)
+@if (!_storageDown && _selected != null)
 {
     var tasks = TasksFor(_selected);
     var hasTranscription = tasks.Any(r => r.Job?.Status != JobStatus.Failed);
@@ -358,6 +369,7 @@
     bool _queueOk;
     string? _toast;                // powiadomienie w rogu
     string? _openedFor;            // ostatnio obsłużona wartość open_file (anty-powtórka)
+    bool _storageDown;             // usługa Storage nie odpowiada → ekran zastępczy
 
     record LogItem(bool Ok, string Text);
     readonly List<LogItem> _log = new();
@@ -470,16 +482,27 @@
 
     async Task ReloadAsync()
     {
-        _files = await Storage.ListFilesAsync();
-        var folders = await Storage.ListFoldersAsync();
-        _folderIds.Clear();
-        _folderIds["/"] = "root";
-        foreach (var f in folders) _folderIds[f.Path] = f.Id;
-        _folderPaths = folders.Select(f => f.Path).ToList();
-        if (!_folderPaths.Contains("/")) _folderPaths.Insert(0, "/");
-        if (!_folderPaths.Contains(_current)) _current = "/";
-        _recordings = await Recs.ListAsync(default);
-        if (_selected != null && !_files.Any(f => f.Id == _selected.Id)) ClosePanel();
+        try
+        {
+            var files = await Storage.ListFilesAsync();
+            var folders = await Storage.ListFoldersAsync();
+            _files = files;
+            _folderIds.Clear();
+            _folderIds["/"] = "root";
+            foreach (var f in folders) _folderIds[f.Path] = f.Id;
+            _folderPaths = folders.Select(f => f.Path).ToList();
+            if (!_folderPaths.Contains("/")) _folderPaths.Insert(0, "/");
+            if (!_folderPaths.Contains(_current)) _current = "/";
+            _recordings = await Recs.ListAsync(default);
+            if (_selected != null && !_files.Any(f => f.Id == _selected.Id)) ClosePanel();
+            _storageDown = false;
+        }
+        catch
+        {
+            // Usługa Storage niedostępna — zamiast nieobsłużonego wyjątku (globalny baner błędu)
+            // pokazujemy spokojny ekran zastępczy z opcją ponowienia.
+            _storageDown = true;
+        }
         StateHasChanged();
     }
 

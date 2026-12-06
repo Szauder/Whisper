@@ -1,0 +1,19 @@
+@* Komunikat wyświetlany na środku zakładki, gdy wymagana usługa jest niedostępna.
+   Zamiast rzucać nieobsłużony wyjątek (globalny baner „Wystąpił nieobsłużony błąd")
+   strona pokazuje ten spokojny ekran z wyjaśnieniem i opcją ponowienia. *@
+<div class="svc-down">
+    <div class="svc-ic">@UiIcons.Ic(Icon)</div>
+    <h5 class="svc-title">@Title</h5>
+    <p class="svc-msg">@Message</p>
+    @if (OnRetry.HasDelegate)
+    {
+        <button class="svc-retry" @onclick="OnRetry">@UiIcons.Ic("refresh") <span>Spróbuj ponownie</span></button>
+    }
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "Usługa niedostępna";
+    [Parameter] public string Message { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "server";
+    [Parameter] public EventCallback OnRetry { get; set; }
+}

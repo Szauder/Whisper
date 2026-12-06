@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     # Upstream — prawdziwy serwer LLM zgodny z OpenAI (llama.cpp / LM Studio).
     # Używany, gdy proxy NIE zarządza modelem (LLM_MANAGED=false) lub nie znajdzie binarki.
     LLM_UPSTREAM_URL: str = "http://localhost:8081/v1"
-    LLM_MODEL: str = "qwen2.5-3b-instruct"
+    LLM_MODEL: str = "mistral-small-3.2-24b-instruct-2506"
     LLM_API_KEY: str = "lm-studio"
 
     # --- Zarządzanie procesem modelu (llama-server) ---
@@ -35,11 +35,11 @@ class Settings(BaseSettings):
     LLM_MANAGED: bool = True
     LLM_SERVER_EXE: str = (
         "../../modele/"
-        "qwen2.5-3b-instruct-q4_k_m_llama.cpp-b12950/bin/llama-server.exe"
+        "mistral-small-3.2-24b-instruct-2506-q4_k_m_llama.cpp-b12950/bin/llama-server.exe"
     )
     LLM_SERVER_MODEL: str = (
         "../../modele/"
-        "qwen2.5-3b-instruct-q4_k_m_llama.cpp-b12950/models/qwen2.5-3b-instruct-q4_k_m.gguf"
+        "mistral-small-3.2-24b-instruct-2506-q4_k_m_llama.cpp-b12950/models/Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf"
     )
     LLM_SERVER_HOST: str = "127.0.0.1"
     LLM_SERVER_PORT: int = 8081
@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     LLM_SERVER_THREADS: int = 6
     LLM_SERVER_EXTRA_ARGS: str = ""
     LLM_SERVER_STARTUP_TIMEOUT: int = 120
+
+    # --- Preprompt (konfigurowalna instrukcja systemowa) ---
+    # Ścieżka do pliku .txt z promptem systemowym doklejanym na początek rozmowy
+    # wysyłanej do modelu przez /v1/chat/completions. Domyślnie plik leży w katalogu
+    # usługi (CWD przy starcie). Pusty lub brakujący plik = brak prepromptu. Plik jest
+    # czytany na bieżąco (wg czasu modyfikacji), więc zmiany działają bez restartu.
+    PREPROMPT_FILE: str = "preprompt.txt"
 
     # Parametry wywołań
     TIMEOUT_SECONDS: int = 600

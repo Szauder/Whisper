@@ -19,7 +19,9 @@ from .config import settings
 from .llm_client import llm_client
 from .llm_server import llm_server
 from .parsing import extract_content, extract_usage, parse_structured
+from .preprompt import apply_preprompt
 from .prompts import build_summary_messages
+from .toolids import normalize_request_ids, normalize_response_ids
 from .queue_worker import start_worker, stop_worker
 from .schemas import (
     ChatCompletionsRequest,
@@ -113,6 +115,13 @@ async def chat_completions(req: ChatCompletionsRequest):
     """
     body: dict[str, Any] = req.model_dump(exclude_none=True)
 
+    # Doklej konfigurowalny preprompt (instrukcja systemowa z pliku .txt) na początek
+    # rozmowy. Pusty/brakujący plik = bez zmian.
+    body["messages"] = apply_preprompt(body.get("messages"))
+
+    # Ujednolić identyfikatory tool-call do 9 znaków (wymóg szablonu Mistral).
+    normalize_request_ids(body)
+
     with contextlib.suppress(Exception):
         await llm_server.ensure_started()
 
@@ -134,6 +143,10 @@ async def chat_completions(req: ChatCompletionsRequest):
         data = await llm_client.chat_completions(body)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Upstream LLM error: {exc}") from exc
+
+    # Przepisz identyfikatory tool-call w odpowiedzi, aby klient odesłał je w formacie
+    # akceptowanym przez model w kolejnej turze pętli narzędzi.
+    normalize_response_ids(data)
     return JSONResponse(content=data)
 
 

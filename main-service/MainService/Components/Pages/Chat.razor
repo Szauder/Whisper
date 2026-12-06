@@ -1,103 +1,118 @@
 @page "/czat"
 @inject ChatService ChatSvc
-@inject StorageClient Storage
+@inject LlmClient Llm
+@inject ConversationStore Store
 
 <PageTitle>Czat</PageTitle>
 
-<div class="chat-wrap">
-    <div class="chat-head">
-        <h5 class="mb-0">Czat o nagraniach</h5>
-        <div class="chat-tools">
-            <label class="chat-folder">
-                <span>Folder:</span>
-                <select class="ctl" @bind="_folder" disabled="@_busy">
-                    <option value="">wszystkie</option>
-                    @foreach (var f in _folders)
-                    {
-                        <option value="@f">@f</option>
-                    }
-                </select>
-            </label>
-            @if (_messages.Count > 0)
+@if (_checking)
+{
+    <div class="chat-wrap">
+        <div class="chat-log">
+            <div class="chat-empty">
+                <p class="chat-hint">Sprawdzanie dostępności usługi…</p>
+            </div>
+        </div>
+    </div>
+}
+else if (!_llmUp)
+{
+    <ServiceUnavailable Title="Usługa LLM jest niedostępna"
+                        Icon="chat"
+                        Message="Czat wymaga działającej usługi LLM (NODE-LLM / proxy-text). Uruchom tę usługę, a następnie spróbuj ponownie."
+                        OnRetry="CheckAndLoad" />
+}
+else
+{
+    var messages = Store.Snapshot();
+    <div class="chat-wrap">
+        <div class="chat-head">
+            @if (messages.Count > 0)
             {
                 <button class="ctl" title="Wyczyść rozmowę" @onclick="Clear" disabled="@_busy">
                     @UiIcons.Ic("trash") <span>Wyczyść</span>
                 </button>
             }
         </div>
-    </div>
 
-    <div class="chat-log">
-        @if (_messages.Count == 0)
-        {
-            <div class="chat-empty">
-                @UiIcons.Ic("chat")
-                <p class="chat-empty-title">Zadaj pytanie o zebrane nagrania</p>
-                <p class="chat-hint">Asystent przeszukuje transkrypcje i podsumowania (RAG) oraz korzysta z narzędzi po stronie serwera.</p>
-            </div>
-        }
-        @foreach (var m in _messages)
-        {
-            <div class="msg @(m.Role == "user" ? "msg-user" : "msg-bot")">
-                <div class="msg-body">@m.Text</div>
-                @if (m.Sources is { Count: > 0 })
-                {
-                    <div class="msg-sources">
-                        @foreach (var s in m.Sources!)
-                        {
-                            <span class="src-chip" title="@s.Snippet">#@s.RecordingId · @s.SourceName</span>
-                        }
-                    </div>
-                }
-                @if (m.Tools is { Count: > 0 })
-                {
-                    <details class="msg-tools">
-                        <summary>@m.Tools!.Count · użyte narzędzia</summary>
-                        @foreach (var t in m.Tools!)
-                        {
-                            <div class="tool-row">
-                                <code>@t.Name</code>
-                                <span class="tool-args">@t.Arguments</span>
-                            </div>
-                        }
-                    </details>
-                }
-            </div>
-        }
-        @if (_busy)
-        {
-            <div class="msg msg-bot">
-                <div class="msg-body typing">Asystent myśli…</div>
-            </div>
-        }
-    </div>
+        <div class="chat-log">
+            @if (messages.Count == 0)
+            {
+                <div class="chat-empty">
+                    @UiIcons.Ic("chat")
+                    <p class="chat-empty-title">Zadaj pytanie o zebrane nagrania</p>
+                    <p class="chat-hint">Asystent przeszukuje transkrypcje i podsumowania (RAG) oraz korzysta z narzędzi po stronie serwera.</p>
+                </div>
+            }
+            @foreach (var m in messages)
+            {
+                <div class="msg @(m.Role == "user" ? "msg-user" : "msg-bot")">
+                    <div class="msg-body">@m.Text</div>
+                    @if (m.Sources is { Count: > 0 })
+                    {
+                        <div class="msg-sources">
+                            @foreach (var s in m.Sources!)
+                            {
+                                <span class="src-chip" title="@s.Snippet">#@s.RecordingId · @s.SourceName</span>
+                            }
+                        </div>
+                    }
+                    @if (m.Tools is { Count: > 0 })
+                    {
+                        <details class="msg-tools">
+                            <summary>@m.Tools!.Count · użyte narzędzia</summary>
+                            @foreach (var t in m.Tools!)
+                            {
+                                <div class="tool-row">
+                                    <code>@t.Name</code>
+                                    <span class="tool-args">@t.Arguments</span>
+                                </div>
+                            }
+                        </details>
+                    }
+                    @if (m.Role != "user" && m.ElapsedMs is { } ms)
+                    {
+                        <div class="msg-time" title="Czas odpowiedzi asystenta">@UiIcons.Ic("clock") <span>@FormatElapsed(ms)</span></div>
+                    }
+                </div>
+            }
+            @if (_busy)
+            {
+                <div class="msg msg-bot">
+                    <div class="msg-body typing">Asystent myśli…</div>
+                </div>
+            }
+        </div>
 
-    <div class="chat-input">
-        <input type="text" class="chat-text" @bind="_input" @bind:event="oninput"
-               @onkeydown="OnKey" placeholder="Napisz pytanie i naciśnij Enter…" disabled="@_busy" />
-        <button class="chat-send" title="Wyślij" @onclick="Send"
-                disabled="@(_busy || string.IsNullOrWhiteSpace(_input))">
-            @UiIcons.Ic("send")
-        </button>
+        <div class="chat-input">
+            <input type="text" class="chat-text" @bind="_input" @bind:event="oninput"
+                   @onkeydown="OnKey" placeholder="Napisz pytanie i naciśnij Enter…" disabled="@_busy" />
+            <button class="chat-send" title="Wyślij" @onclick="Send"
+                    disabled="@(_busy || string.IsNullOrWhiteSpace(_input))">
+                @UiIcons.Ic("send")
+            </button>
+        </div>
     </div>
-</div>
+}
 
 @code {
-    // Jedna pozycja widoczna w oknie rozmowy. Każde pytanie jest odpowiadane niezależnie
-    // (backend ChatService nie przechowuje historii — to czat typu pytanie–odpowiedź z RAG).
-    record Msg(string Role, string Text, List<ChatSource>? Sources = null, List<ChatToolCall>? Tools = null);
-
-    readonly List<Msg> _messages = new();
-    List<string> _folders = new();
     string _input = "";
-    string _folder = "";
     bool _busy;
+    bool _checking = true;   // trwa sprawdzanie dostępności usługi LLM
+    bool _llmUp;             // czy usługa LLM odpowiada (ping /models)
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => await CheckAndLoad();
+
+    // Sprawdza dostępność LLM BEZ rzucania wyjątku — przy braku usługi pokazujemy spokojny
+    // ekran zastępczy zamiast globalnego banera błędu.
+    async Task CheckAndLoad()
     {
-        // Lista folderów do opcjonalnego filtra (pomijamy korzeń „/").
-        try { _folders = (await Storage.ListFoldersAsync(default)).Select(f => f.Path).Where(p => p != "/").ToList(); }
-        catch { _folders = new(); }
+        _checking = true;
+        StateHasChanged();
+        try { _llmUp = await Llm.PingAsync(CancellationToken.None); }
+        catch { _llmUp = false; }
+        _checking = false;
+        StateHasChanged();
     }
 
     async Task OnKey(KeyboardEventArgs e)
@@ -111,19 +126,26 @@
         var q = (_input ?? "").Trim();
         if (string.IsNullOrEmpty(q) || _busy) return;
 
-        _messages.Add(new Msg("user", q));
+        // Rozmowa jest trzymana w RAM usługi głównej (singleton ConversationStore).
+        Store.Add(new ConversationStore.Entry("user", q));
         _input = "";
         _busy = true;
         StateHasChanged();
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var r = await ChatSvc.AskAsync(q, string.IsNullOrEmpty(_folder) ? null : _folder, CancellationToken.None);
-            _messages.Add(new Msg("bot", string.IsNullOrWhiteSpace(r.Answer) ? "(brak odpowiedzi)" : r.Answer, r.Sources, r.ToolCalls));
+            var r = await ChatSvc.AskAsync(q, null, CancellationToken.None);
+            sw.Stop();
+            Store.Add(new ConversationStore.Entry(
+                "bot",
+                string.IsNullOrWhiteSpace(r.Answer) ? "(brak odpowiedzi)" : r.Answer,
+                r.Sources, r.ToolCalls, sw.ElapsedMilliseconds));
         }
         catch (Exception ex)
         {
-            _messages.Add(new Msg("bot", "Błąd: " + ex.Message));
+            sw.Stop();
+            Store.Add(new ConversationStore.Entry("bot", "Błąd: " + ex.Message, null, null, sw.ElapsedMilliseconds));
         }
         finally
         {
@@ -132,5 +154,9 @@
         }
     }
 
-    void Clear() => _messages.Clear();
+    void Clear() => Store.Clear();
+
+    // Czytelny czas odpowiedzi: poniżej sekundy w ms, powyżej w sekundach.
+    static string FormatElapsed(long ms)
+        => ms < 1000 ? $"{ms} ms" : $"{ms / 1000.0:0.0} s";
 }

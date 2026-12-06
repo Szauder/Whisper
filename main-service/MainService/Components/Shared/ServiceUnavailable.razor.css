@@ -1,0 +1,47 @@
+.svc-down {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: .6rem;
+    min-height: calc(100vh - 12rem);
+    max-width: 32rem;
+    margin: 0 auto;
+    color: var(--text-muted);
+}
+
+.svc-ic ::deep svg.i {
+    width: 3rem;
+    height: 3rem;
+    opacity: .5;
+}
+
+.svc-title {
+    margin: .25rem 0 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.svc-msg {
+    margin: 0;
+    font-size: .9rem;
+    line-height: 1.5;
+}
+
+.svc-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    margin-top: .5rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    border-radius: 8px;
+    padding: .4rem .8rem;
+    font-size: .85rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.svc-retry:hover { background: var(--surface-3); }
+.svc-retry ::deep svg.i { width: 1.05em; height: 1.05em; }

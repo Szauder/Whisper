@@ -104,13 +104,6 @@ code { color: #d6bcfa; }
 
 pre { color: var(--text); }
 
-/* ---- Pasek błędu Blazor ---- */
-#blazor-error-ui {
-    background: var(--surface-3);
-    color: var(--text);
-    border-top: 1px solid var(--primary-600);
-}
-
 .content { padding-top: 1.1rem; }
 h1:focus { outline: none; }
 
